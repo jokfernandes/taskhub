@@ -1562,7 +1562,7 @@
           <div style="display:flex;gap:8px"><input class="input" type="date" id="d-next" value="${esc(t.recur_next || '')}" ${t.recurrence.paused ? 'disabled' : ''}>
           <button type="button" class="btn" data-action="recur-pause">${t.recurrence.paused ? 'Retomar' : 'Pausar'}</button></div></div>` : ''}
       ${!tpl && t.status === 'done' ? `<div class="field"><label for="d-done">Concluída em</label>
-        <div style="display:flex;gap:8px"><input class="input" type="date" id="d-done" value="${ymd(new Date(t.completed_at || Date.now()))}" max="${ymd(new Date())}">
+        <div style="display:flex;gap:8px"><input class="input" type="date" id="d-done" data-task="${t.id}" value="${ymd(new Date(t.completed_at || Date.now()))}" max="${ymd(new Date())}">
         <button type="button" class="btn" data-action="done-yesterday">Ontem</button></div></div>` : ''}
       ${!tpl && ms.length ? `<div class="field"><label for="d-ms">Marco</label><select class="select" id="d-ms"><option value="">Nenhum</option>${ms.map((m) => `<option value="${m.id}" ${t.milestone_id === m.id ? 'selected' : ''}>${esc(m.title)}</option>`).join('')}</select></div>` : ''}
       <div class="field"><span class="lbl">Etiquetas</span>
@@ -1663,7 +1663,7 @@
     const el = r.el && r.el.isConnected ? r.el : r.action ? [...document.querySelectorAll(r.id ? `[data-action="${r.action}"][data-id="${r.id}"]` : `[data-action="${r.action}"]`)].find(visible) : null;
     if (el && el.focus) { try { el.focus({ preventScroll: true }); } catch (err) {} }
   }
-  function closeOverlay() { overlay.innerHTML = ''; drawerId = null; dlgRec = null; setTimeout(restoreFocus, 0); }
+  function closeOverlay() { blurIn(overlay); overlay.innerHTML = ''; drawerId = null; dlgRec = null; setTimeout(restoreFocus, 0); }
 
   function projectDialog(p) {
     const emoji = p ? p.emoji : EMOJIS[0];
@@ -2016,6 +2016,7 @@
         break;
       }
       case 'done-yesterday': {
+        blurIn(overlay);
         const t = getTask(drawerId);
         if (t && t.status === 'done') { setDoneDate(t, addDays(new Date(), -1).toISOString()); afterTaskChange(t.id); }
         break;
@@ -2316,14 +2317,6 @@
       if (v && v !== t.title) { updateTask(t, { title: v }); render(); } else el.value = t.title;
     } else if (el.id === 'd-due') {
       updateTask(t, { due_date: el.value || null }); render(); refreshDrawer();
-    } else if (el.id === 'd-done') {
-      if (el.value && t.status === 'done') {
-        const old = new Date(t.completed_at || Date.now());
-        const [y, m, d] = el.value.split('-').map(Number);
-        const nd = new Date(y, m - 1, d, old.getHours(), old.getMinutes(), old.getSeconds());
-        setDoneDate(t, (nd > new Date() ? new Date() : nd).toISOString());
-        afterTaskChange(t.id);
-      }
     } else if (el.id === 'd-next') {
       if (el.value) { updateTask(t, { recur_next: el.value }); runRecurrences(); afterTaskChange(t.id); }
     } else if (el.id === 'd-ms') {
@@ -2332,7 +2325,25 @@
       updateTask(t, { description: el.value });
     }
   });
+  // "Concluída em" só salva ao sair do campo ou no Enter: o "change" dispara a cada dígito, com a data ainda pela metade.
+  function saveDoneInput(el) {
+    const t = getTask(el.dataset.task);
+    if (!t || t.status !== 'done') return;
+    const old = new Date(t.completed_at || Date.now());
+    if (el.value === ymd(old)) return;
+    if (el.value < '2000-01-01' || el.value > ymd(new Date())) {
+      el.value = ymd(old);
+      toast('Escolha uma data até hoje.', 'error');
+      return;
+    }
+    const [y, m, d] = el.value.split('-').map(Number);
+    const nd = new Date(y, m - 1, d, old.getHours(), old.getMinutes(), old.getSeconds());
+    setDoneDate(t, (nd > new Date() ? new Date() : nd).toISOString());
+    render();
+  }
+  document.addEventListener('focusout', (e) => { if (e.target.id === 'd-done') saveDoneInput(e.target); });
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.id === 'd-done') { e.preventDefault(); saveDoneInput(e.target); return; }
     if (e.key === 'Tab' && overlay.firstElementChild) {
       const box = overlay.querySelector('.drawer, .dialog, .sheet');
       const f = box ? [...box.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])')].filter((x) => x.offsetParent !== null) : [];
