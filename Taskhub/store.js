@@ -90,6 +90,7 @@
         const data = local.read();
         data[table] = data[table].filter((r) => r.id !== id);
         if (table === 'projects') {
+          data.projects.forEach((p) => { if (p.parent_id === id) p.parent_id = null; });
           data.tasks = data.tasks.filter((t) => t.project_id !== id);
           data.activity = data.activity.filter((a) => a.project_id !== id);
           data.milestones = data.milestones.filter((m) => m.project_id !== id);

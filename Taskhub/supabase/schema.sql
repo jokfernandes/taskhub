@@ -11,7 +11,10 @@ create table if not exists public.projects (
   created_at timestamptz not null default now(),
   color text not null default '',
   milestones jsonb not null default '[]'::jsonb,
-  archived_at timestamptz
+  archived_at timestamptz,
+  position double precision not null default 0,
+  is_group boolean not null default false,
+  parent_id uuid references public.projects(id) on delete set null
 );
 
 create table if not exists public.tasks (

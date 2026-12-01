@@ -89,7 +89,10 @@
     eyeOff: '<path d="M4 4l16 16M9.9 5.8a9.8 9.8 0 0 1 2.1-.3c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.7 3.4M6.4 7.4A16 16 0 0 0 2.5 12S6 18.5 12 18.5a9.5 9.5 0 0 0 3.6-.7M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
     sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
-    archive: '<path d="M4 4h16v4H4zM5 8v12h14V8M10 12h4"/>'
+    archive: '<path d="M4 4h16v4H4zM5 8v12h14V8M10 12h4"/>',
+    up: '<path d="m6 15 6-6 6 6"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    updown: '<path d="M8 20V5M8 5 4.5 8.5M8 5l3.5 3.5M16 4v15M16 19l-3.5-3.5M16 19l3.5-3.5"/>'
   };
   const icon = (n, s = 18) =>
     `<svg class="ico" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[n]}</svg>`;
@@ -139,7 +142,7 @@
   const app = document.getElementById('app');
   const overlay = document.getElementById('overlay');
   let drawerId = null;
-  let dragId = null;
+  let dragId = null, pdragId = null;
   let lastSync = 0;
   let pendingNew = false; // atalho do ícone: abre a folha "Nova tarefa"
   let dlgRec = null; // recorrência em edição no diálogo "Nova recorrente"
@@ -155,8 +158,22 @@
   const templates = () => S.tasks.filter((t) => t.recurrence);
   // Projeto arquivado sai das telas do dia a dia; o histórico de concluídas continua contando.
   const isArchived = (p) => !!(p && p.archived_at);
-  const liveProjects = () => S.projects.filter((p) => !isArchived(p));
+  // Grupos só reúnem projetos (sem tarefas próprias). Só um nível: projeto dentro de grupo.
+  const isGroup = (p) => !!(p && p.is_group);
+  const byOrder = (a, b) => (a.position || 0) - (b.position || 0) || (a.created_at || '').localeCompare(b.created_at || '');
+  const parentOf = (p) => (p && p.parent_id ? getProject(p.parent_id) : null);
+  const nested = (p) => { const g = parentOf(p); return !!(g && !isArchived(g)); };
+  const topLive = () => S.projects.filter((p) => !isArchived(p) && !nested(p)).sort(byOrder);
+  const kidsOf = (g) => S.projects.filter((p) => p.parent_id === g.id && !isArchived(p)).sort(byOrder);
+  const treeLive = () => topLive().flatMap((p) => (isGroup(p) ? [p, ...kidsOf(p)] : [p]));
+  const liveProjects = () => treeLive().filter((p) => !isGroup(p));
+  const liveGroups = () => topLive().filter(isGroup);
+  const pathName = (p) => { const g = parentOf(p); return g ? `${g.name} / ${p.name}` : p.name; };
+  let reorderMode = false;
+  const foldSet = (() => { try { const v = JSON.parse(localStorage.getItem('taskhub:fold') || '[]'); return new Set(Array.isArray(v) ? v : []); } catch (e) { return new Set(); } })();
+  const saveFold = () => { try { localStorage.setItem('taskhub:fold', JSON.stringify([...foldSet])); } catch (e) {} };
   const archivedProjects = () => S.projects.filter(isArchived).sort((a, b) => b.archived_at.localeCompare(a.archived_at));
+  const archivedTop = () => archivedProjects().filter((p) => { const g = parentOf(p); return !(g && isArchived(g) && g.archived_at === p.archived_at); });
   const inArchive = (t) => isArchived(getProject(t.project_id));
   const activeTasks = () => realTasks().filter((t) => !inArchive(t));
   const canMove = (t) => liveProjects().some((p) => p.id !== t.project_id);
@@ -251,13 +268,42 @@
     persist('activity', a);
   }
   const taskMsg = (t) => t.title;
-  function createProject({ name, description, emoji, color }) {
-    const p = { id: uid(), name, description: description || '', emoji: emoji || '📁', color: color || '', task_counter: 0, created_at: nowISO() };
+  function createProject({ name, description, emoji, color, parent_id, is_group }) {
+    const par = parent_id && !is_group ? getProject(parent_id) : null;
+    const pos = (par ? kidsOf(par) : topLive()).reduce((m, x) => Math.max(m, x.position || 0), 0) + 1;
+    const p = { id: uid(), name, description: description || '', emoji: emoji || '📁', color: color || '', task_counter: 0, created_at: nowISO(), position: pos, is_group: !!is_group, parent_id: par ? par.id : null };
     S.projects.push(p);
     persist('projects', p).then(() => logActivity('project', p.name, p.id, null));
     return p;
   }
   function updateProject(p, patch) { Object.assign(p, patch); persist('projects', p); }
+  const sibsOf = (p) => (nested(p) ? kidsOf(parentOf(p)) : topLive());
+  const resequence = (list) => list.forEach((x, i) => { if (x.position !== i + 1) updateProject(x, { position: i + 1 }); });
+  function moveProject(id, dir) {
+    const p = getProject(id);
+    if (!p) return;
+    const sibs = sibsOf(p), i = sibs.findIndex((x) => x.id === p.id), j = i + dir;
+    if (i < 0 || j < 0 || j >= sibs.length) return;
+    [sibs[i], sibs[j]] = [sibs[j], sibs[i]];
+    resequence(sibs);
+  }
+  // zone: before | after | into (soltar sobre um grupo coloca o projeto dentro dele)
+  function dropProject(srcId, tgtId, zone) {
+    const src = getProject(srcId);
+    let tgt = getProject(tgtId);
+    if (!src || !tgt || src === tgt) return;
+    if (zone === 'into' && isGroup(tgt) && !isGroup(src)) {
+      if (src.parent_id === tgt.id) return;
+      updateProject(src, { parent_id: tgt.id, position: kidsOf(tgt).reduce((m, x) => Math.max(m, x.position || 0), 0) + 1 });
+      return;
+    }
+    if (isGroup(src) && nested(tgt)) tgt = parentOf(tgt);
+    const par = nested(tgt) ? parentOf(tgt) : null;
+    const sibs = (par ? kidsOf(par) : topLive()).filter((x) => x.id !== src.id);
+    sibs.splice(sibs.indexOf(tgt) + (zone === 'after' ? 1 : 0), 0, src);
+    if ((src.parent_id || null) !== (par ? par.id : null)) updateProject(src, { parent_id: par ? par.id : null });
+    resequence(sibs);
+  }
   let archQueue = Promise.resolve(); // grava na ordem, mesmo se "Desfazer" vier antes de a rede responder
   const saveArchive = (p) => (archQueue = archQueue.then(() => Store.save('projects', p)));
   // Recorrências voltam do dia de hoje em diante, sem gerar o que venceu enquanto estavam paradas.
@@ -269,12 +315,12 @@
     if (until && next > until) next = null;
     if (next !== tpl.recur_next) updateTask(tpl, { recur_next: next });
   }
-  function archiveProject(p) {
-    if (isArchived(p)) return;
+  function archiveProject(p, ts, quiet, withKids) {
+    if (isArchived(p)) return () => {};
     const paused = realTasks().filter((t) => t.project_id === p.id && t.timer_started_at)
       .map((t) => ({ t, time_spent: t.time_spent, timer_started_at: t.timer_started_at }));
     const focus = PM.taskId, focused = focus && getTask(focus);
-    p.archived_at = nowISO();
+    p.archived_at = ts || nowISO();
     paused.forEach((x) => stopTimer(x.t, true));
     if (focused && focused.project_id === p.id) { PM.taskId = null; savePomo(); }
     let failed = false, note = null;
@@ -293,9 +339,11 @@
       resume(); render();
       toast(/archived_at/.test((e && e.message) || '') ? 'Rode o migracao-v8.sql no Supabase para arquivar.' : 'Não foi possível arquivar. Confira a conexão.', 'error');
     });
-    note = undoable('Projeto arquivado', () => {
+    note = quiet ? null : undoable('Projeto arquivado', () => {
       if (failed || getProject(p.id) !== p || !isArchived(p)) return;
+      const at = p.archived_at;
       p.archived_at = null;
+      (withKids || []).forEach((x) => { if (x.k.archived_at === at) { x.k.archived_at = null; saveArchive(x.k).catch(saveFailed); x.resume(); } });
       saveArchive(p).catch(saveFailed);
       resume(); render();
     }, () => {
@@ -303,19 +351,22 @@
       paused.forEach((x) => logActivity('pause', taskMsg(x.t), p.id, x.t.id));
       logActivity('archived', p.name, p.id, null);
     });
+    return resume;
   }
   function saveFailed(e) {
     console.error(e);
     archQueue = Promise.resolve();
     toast('Não salvou. Confira a conexão e tente de novo.', 'error');
   }
-  function restoreProject(p) {
+  function restoreProject(p, quiet) {
     if (!isArchived(p)) return;
+    const at = p.archived_at;
+    if (isGroup(p)) S.projects.filter((k) => k.parent_id === p.id && k.archived_at === at).forEach((k) => restoreProject(k, true));
     templates().filter((t) => t.project_id === p.id).forEach(skipMissed);
     p.archived_at = null;
-    saveArchive(p).then(() => logActivity('restored', p.name, p.id, null)).catch(saveFailed);
+    saveArchive(p).then(() => { if (!quiet) logActivity('restored', p.name, p.id, null); }).catch(saveFailed);
     runRecurrences();
-    toast('Projeto restaurado');
+    if (!quiet) toast(isGroup(p) ? 'Grupo restaurado' : 'Projeto restaurado');
   }
   function deleteProject(p) {
     const snap = {
@@ -323,11 +374,14 @@
       activity: S.activity.filter((a) => a.project_id === p.id),
       milestones: S.milestones.filter((m) => m.project_id === p.id)
     };
+    const kids = isGroup(p) ? S.projects.filter((k) => k.parent_id === p.id) : [];
+    kids.forEach((k) => { k.parent_id = null; });
     S.projects = S.projects.filter((x) => x.id !== p.id);
     S.tasks = S.tasks.filter((t) => t.project_id !== p.id);
     S.activity = S.activity.filter((a) => a.project_id !== p.id);
     S.milestones = S.milestones.filter((m) => m.project_id !== p.id);
-    undoable('Projeto excluído', () => {
+    undoable(isGroup(p) ? 'Grupo excluído' : 'Projeto excluído', () => {
+      kids.forEach((k) => { k.parent_id = p.id; });
       S.projects.push(p);
       S.projects.sort((a, b) => a.created_at.localeCompare(b.created_at));
       S.tasks.push(...snap.tasks);
@@ -605,6 +659,7 @@
     try { d = JSON.parse(await file.text()); } catch (e) { toast('Arquivo inválido.', 'error'); return; }
     const pick = (k) => (Array.isArray(d[k]) ? d[k].filter((r) => r && r.id).map((r) => { const { user_id, ...row } = r; return row; }) : []);
     const set = { projects: pick('projects'), milestones: pick('milestones'), tasks: pick('tasks'), activity: pick('activity'), water_log: pick('water_log'), finance_items: pick('finance_items'), finance_payments: pick('finance_payments'), finance_lines: pick('finance_lines'), finance_receipts: pick('finance_receipts') };
+    set.projects.sort((a, b) => (a.parent_id ? 1 : 0) - (b.parent_id ? 1 : 0));
     if (!Object.values(set).some((a) => a.length)) { toast('Nenhum dado encontrado no arquivo.', 'error'); return; }
     if (!confirm(`Importar ${set.projects.length} projetos e ${set.tasks.length} tarefas? Itens com o mesmo id são atualizados; nada é apagado.`)) return;
     for (const table of Object.keys(set)) {
@@ -1100,9 +1155,28 @@
 
   /* ---------- HTML: telas ---------- */
   const archivedNav = () => {
-    const n = archivedProjects().length;
+    const n = archivedTop().length;
     return n ? `<button type="button" class="nav-item" data-action="archived"><span class="nav-ico">${icon('archive')}</span><span class="grow">Arquivados</span><span class="count">${n}</span></button>` : '';
   };
+  // Árvore de projetos do menu lateral (desktop) e da folha "Projetos" (celular).
+  function projNav(inSheet) {
+    const v = S.route.view;
+    const open = (id) => realTasks().filter((t) => t.project_id === id && t.status !== 'done').length;
+    const cnt = (p) => (isGroup(p) ? kidsOf(p).reduce((n, k) => n + open(k.id), 0) : open(p.id)) || '';
+    const drag = !inSheet && dragAttr();
+    const act = inSheet ? ' data-action="close-overlay"' : '';
+    const mv = (p, sibs, i) => `<span class="nav-move"><button type="button" class="icon-btn sm" data-action="proj-move" data-id="${p.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${esc(p.name)}">${icon('up', 15)}</button><button type="button" class="icon-btn sm" data-action="proj-move" data-id="${p.id}" data-dir="1" ${i === sibs.length - 1 ? 'disabled' : ''} aria-label="Descer ${esc(p.name)}">${icon('down', 15)}</button></span>`;
+    const row = (p, sibs, i, child) => {
+      const grp = isGroup(p);
+      const folded = grp && !reorderMode && foldSet.has(p.id) && !(v === 'project' && kidsOf(p).some((k) => k.id === S.route.id));
+      return `<div class="nav-row ${child ? 'child' : ''}" ${drag ? `draggable="true" data-pdrag="${p.id}"` : ''}>
+        <a class="nav-item ${v === 'project' && S.route.id === p.id ? 'active' : ''}" href="#/p/${p.id}"${act}><span class="emoji">${esc(p.emoji)}</span>${pdot(p)}<span class="grow">${esc(p.name)}</span>${reorderMode ? '' : `<span class="count">${cnt(p)}</span>`}</a>
+        ${reorderMode ? mv(p, sibs, i) : grp ? `<button type="button" class="icon-btn sm nav-fold ${folded ? '' : 'open'}" data-action="proj-fold" data-id="${p.id}" aria-expanded="${!folded}" aria-label="${folded ? 'Expandir' : 'Recolher'} ${esc(p.name)}">${icon('chev', 15)}</button>` : ''}
+      </div>${grp && !folded ? kidsOf(p).map((k, j, arr) => row(k, arr, j, true)).join('') : ''}`;
+    };
+    const top = topLive();
+    return top.length ? top.map((p, i) => row(p, top, i, false)).join('') : `<div class="nav-empty">${S.projects.length ? 'Nenhum projeto ativo.' : 'Nenhum projeto ainda.'}</div>`;
+  }
   function sidebar() {
     const openCount = (id) => realTasks().filter((t) => t.project_id === id && t.status !== 'done').length;
     const dark = document.documentElement.dataset.theme === 'dark';
@@ -1117,10 +1191,8 @@
         <a class="nav-item ${v === 'pomodoro' ? 'active' : ''}" href="#/pomodoro"><span class="nav-ico">${icon('timer')}</span><span class="grow">Pomodoro</span>${PM.running ? '<span class="count" aria-label="em andamento">●</span>' : ''}</a>
         <a class="nav-item ${v === 'finance' ? 'active' : ''}" href="#/financas"><span class="nav-ico">${icon('wallet')}</span><span class="grow">Finanças</span></a>
         <a class="nav-item ${v === 'review' ? 'active' : ''}" href="#/revisao"><span class="nav-ico">${icon('listcheck')}</span><span class="grow">Revisão semanal</span></a>
-        <div class="nav-title"><span>Projetos</span><button class="icon-btn sm" data-action="new-project" aria-label="Novo projeto">${icon('plus', 16)}</button></div>
-        ${liveProjects().length
-          ? liveProjects().map((p) => `<a class="nav-item ${v === 'project' && S.route.id === p.id ? 'active' : ''}" href="#/p/${p.id}"><span class="emoji">${esc(p.emoji)}</span>${pdot(p)}<span class="grow">${esc(p.name)}</span><span class="count">${openCount(p.id) || ''}</span></a>`).join('')
-          : `<div class="nav-empty">${S.projects.length ? 'Nenhum projeto ativo.' : 'Nenhum projeto ainda.'}</div>`}
+        <div class="nav-title"><span>Projetos</span><span class="nt-acts">${topLive().length > 1 ? `<button type="button" class="icon-btn sm ${reorderMode ? 'on' : ''}" data-action="reorder-toggle" aria-pressed="${reorderMode}" aria-label="${reorderMode ? 'Concluir ordem dos projetos' : 'Ordenar projetos'}" title="${reorderMode ? 'Concluir ordem' : 'Ordenar projetos'}">${icon(reorderMode ? 'check' : 'updown', 16)}</button>` : ''}<button class="icon-btn sm" data-action="new-project" aria-label="Novo projeto">${icon('plus', 16)}</button></span></div>
+        ${projNav(false)}
         ${archivedNav()}
       </nav>
       <div class="side-foot">
@@ -1175,17 +1247,33 @@
     </section>`;
   }
   // Blocos que podem ser ocultados na visão geral (preferência salva neste aparelho)
-  const HOME_BLOCKS = [['water', 'Água'], ['fin', 'Finanças'], ['heat', 'Contribuições']];
+  // [chave, nome, largura padrão]. Ordem, visibilidade e largura ficam salvas neste aparelho.
+  const HOME_BLOCKS = [['today', 'Hoje', 'full'], ['projects', 'Projetos', 'full'], ['fin', 'Finanças', 'full'], ['stats', 'Números', 'full'], ['water', 'Água', 'full'], ['heat', 'Contribuições', 'full'], ['deadlines', 'Próximos prazos', 'half'], ['activity', 'Atividade recente', 'half']];
+  const homeCfg = () => { try { const v = JSON.parse(localStorage.getItem('taskhub:homecfg') || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
+  const saveHomeCfg = (v) => { try { localStorage.setItem('taskhub:homecfg', JSON.stringify(v)); } catch (e) {} };
+  const homeOrder = () => { const o = (homeCfg().order || []).filter((k) => HOME_BLOCKS.some((b) => b[0] === k)); return [...o, ...HOME_BLOCKS.map((b) => b[0]).filter((k) => !o.includes(k))]; };
+  const homeSize = (k) => { const z = (homeCfg().size || {})[k]; return z === 'half' || z === 'full' ? z : HOME_BLOCKS.find((b) => b[0] === k)[2]; };
+  function focusHome(act, k, dir) {
+    const q = (d) => overlay.querySelector(`[data-action="${act}"][data-value="${k}"]${d ? `[data-dir="${d}"]` : ''}`);
+    let b = q(dir);
+    if (b && b.disabled) b = q(String(-Number(dir)));
+    if (b && !b.disabled) b.focus();
+  }
   const homeHidden = () => { try { const v = JSON.parse(localStorage.getItem('taskhub:home') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
   const saveHomeHidden = (v) => { try { localStorage.setItem('taskhub:home', JSON.stringify(v)); } catch (e) {} };
   function homePrefsDialog() {
-    const off = homeHidden();
+    const off = homeHidden(), order = homeOrder();
     blurIn(overlay);
     overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="dialog" aria-label="Personalizar visão geral">
       <h2>Personalizar visão geral</h2>
-      <div class="opt-list">${HOME_BLOCKS.map(([k, l]) => `<label class="opt"><span>${l}</span><input type="checkbox" data-home="${k}" ${off.includes(k) ? '' : 'checked'}></label>`).join('')}</div>
-      <div class="note">Desmarque o que não quer ver. Vale só neste aparelho.</div>
-      <div class="acts"><span></span><div class="r"><button type="button" class="btn primary" data-action="close-overlay">Pronto</button></div></div>
+      <ul class="home-edit">${order.map((k, i) => { const b = HOME_BLOCKS.find((x) => x[0] === k), full = homeSize(k) === 'full'; return `<li class="${off.includes(k) ? 'off' : ''}">
+        <input type="checkbox" data-home="${k}" ${off.includes(k) ? '' : 'checked'} aria-label="Mostrar ${b[1]}">
+        <span class="he-name">${b[1]}</span>
+        <button type="button" class="chip-btn" data-action="home-size" data-value="${k}" aria-label="Largura de ${b[1]}: ${full ? 'inteira' : 'metade'}. Trocar">${full ? 'Inteira' : 'Metade'}</button>
+        <button type="button" class="icon-btn sm" data-action="home-move" data-value="${k}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${b[1]}">${icon('up', 16)}</button>
+        <button type="button" class="icon-btn sm" data-action="home-move" data-value="${k}" data-dir="1" ${i === order.length - 1 ? 'disabled' : ''} aria-label="Descer ${b[1]}">${icon('down', 16)}</button></li>`; }).join('')}</ul>
+      <div class="note">Suba e desça os blocos, desmarque o que não quer ver e deixe dois blocos seguidos como “Metade” para ficarem lado a lado (só em tela larga). Vale só neste aparelho.</div>
+      <div class="acts"><button type="button" class="btn ghost" data-action="home-reset">Restaurar padrão</button><div class="r"><button type="button" class="btn primary" data-action="close-overlay">Pronto</button></div></div>
     </div></div>`;
   }
   function homeView() {
@@ -1214,40 +1302,45 @@
     const greet = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
     const date = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
     const deadlines = open.filter((t) => t.due_date).sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 6);
-    return `
-      <div class="page-head"><div><h1>${greet}</h1><p class="sub">${date}</p></div>
-        <div class="ph-acts"><button type="button" class="icon-btn" data-action="home-prefs" aria-label="Personalizar visão geral" title="Personalizar visão geral">${icon('sliders', 18)}</button>
-          <button class="btn primary" data-action="focus-quick">${icon('plus', 16)}Nova tarefa</button></div></div>
-      ${todayBlock(open, doing)}
-      <h2 class="section-title">Projetos</h2>
-      ${live.length ? `<div class="proj-grid home-proj">${live.map(projCard).join('')}</div>`
-        : `<div class="card empty sm home-proj"><p>Nenhum projeto ativo. Crie um novo ou restaure um arquivado.</p><div class="acts"><button type="button" class="btn primary" data-action="new-project">${icon('plus', 16)}Novo projeto</button><button type="button" class="btn" data-action="archived">${icon('archive', 16)}Ver arquivados</button></div></div>`}
-      ${off.includes('fin') ? '' : finGlance()}
-      <div class="stats">
+    const blocks = {
+      today: () => todayBlock(open, doing),
+      projects: () => {
+        const top = topLive();
+        return `<section><h2 class="section-title">Projetos</h2>${top.length ? `<div class="proj-grid home-proj">${top.map(projCard).join('')}</div>`
+          : `<div class="card empty sm home-proj"><p>Nenhum projeto ativo. Crie um novo ou restaure um arquivado.</p><div class="acts"><button type="button" class="btn primary" data-action="new-project">${icon('plus', 16)}Novo projeto</button><button type="button" class="btn" data-action="archived">${icon('archive', 16)}Ver arquivados</button></div></div>`}</section>`;
+      },
+      fin: () => finGlance(),
+      stats: () => `<div class="stats">
         <div class="stat hero"><b>${open.length}</b><span>${open.length === 1 ? 'tarefa aberta' : 'tarefas abertas'}</span></div>
         <div class="stat"><b>${doing.length}</b><span>em andamento</span></div>
         <div class="stat"><b>${doneWeek.length}</b><span>concluídas em 7 dias</span></div>
         <div class="stat"><b>${st}</b><span>${st === 0 ? 'Conclua uma tarefa para começar a sequência' : st === 1 ? 'dia seguido' : 'dias seguidos'}</span></div>
-      </div>
-      ${off.includes('water') ? '' : waterCard()}
-      ${off.includes('heat') ? '' : `<section class="card"><h2>Contribuições <small>${plural(hm.total, 'tarefa concluída', 'tarefas concluídas')} nos últimos ${hm.weeks === 13 ? '3' : '9'} meses</small></h2>${hm.html}${hm.small ? `<button type="button" class="link-btn heat-more" data-action="heat-more">${S.heatFull ? 'Ver menos' : 'Ver mais meses'}</button>` : ''}${heatDayList()}</section>`}
-      <div class="grid-2">
-        <section class="card"><h2>Próximos prazos</h2>
+      </div>`,
+      water: () => waterCard(),
+      heat: () => `<section class="card"><h2>Contribuições <small>${plural(hm.total, 'tarefa concluída', 'tarefas concluídas')} nos últimos ${hm.weeks === 13 ? '3' : '9'} meses</small></h2>${hm.html}${hm.small ? `<button type="button" class="link-btn heat-more" data-action="heat-more">${S.heatFull ? 'Ver menos' : 'Ver mais meses'}</button>` : ''}${heatDayList()}</section>`,
+      deadlines: () => `<section class="card"><h2>Próximos prazos</h2>
           ${deadlines.length
             ? `<div class="dl">${deadlines.map((t) => { const d = dueInfo(t); const p = getProject(t.project_id); return `<div class="dl-item" data-action="open-task" data-id="${t.id}">${prioTag(t.priority)}<span class="t-title"><button type="button" class="t-link" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></span><span class="due ${d.overdue ? 'overdue' : ''}">${icon('calendar', 13)}${d.label}</span><span class="emoji" title="${esc(p ? p.name : '')}">${esc(p ? p.emoji : '')}</span></div>`; }).join('')}</div>`
             : '<div class="empty sm"><p>Defina uma data em uma tarefa e ela aparece aqui.</p></div>'}
-        </section>
-        <section class="card"><h2>Atividade recente</h2>${timeline(S.activity.filter((a) => !isArchived(getProject(a.project_id))).slice(0, 8), { showProject: true })}</section>
-      </div>`;
+        </section>`,
+      activity: () => `<section class="card"><h2>Atividade recente</h2>${timeline(S.activity.filter((a) => !isArchived(getProject(a.project_id))).slice(0, 8), { showProject: true })}</section>`
+    };
+    return `
+      <div class="page-head"><div><h1>${greet}</h1><p class="sub">${date}</p></div>
+        <div class="ph-acts"><button type="button" class="icon-btn" data-action="home-prefs" aria-label="Personalizar visão geral" title="Personalizar visão geral">${icon('sliders', 18)}</button>
+          <button class="btn primary" data-action="focus-quick">${icon('plus', 16)}Nova tarefa</button></div></div>
+      <div class="home-blocks">${homeOrder().filter((k) => !off.includes(k)).map((k) => { const h = blocks[k](); return h ? `<div class="hb ${homeSize(k)}">${h}</div>` : ''; }).join('')}</div>`;
   }
   function projCard(p) {
-    const ts = realTasks().filter((t) => t.project_id === p.id);
+    const grp = isGroup(p), kids = grp ? kidsOf(p) : [];
+    const ts = realTasks().filter((t) => (grp ? kids.some((k) => k.id === t.project_id) : t.project_id === p.id));
     const done = ts.filter((t) => t.status === 'done').length;
     const pct = ts.length ? Math.round((done / ts.length) * 100) : 0;
-    return `<a class="proj-card ${colorOf(p) ? 'has-color' : ''}" ${colorOf(p) ? `style="--c:${colorOf(p)}"` : ''} href="#/p/${p.id}">
-      <div class="top"><span class="emoji">${esc(p.emoji)}</span><div style="min-width:0"><h3>${esc(p.name)}</h3>${p.description ? `<p>${esc(p.description)}</p>` : ''}</div></div>
+    return `<a class="proj-card ${colorOf(p) ? 'has-color' : ''} ${grp ? 'is-group' : ''}" ${colorOf(p) ? `style="--c:${colorOf(p)}"` : ''} href="#/p/${p.id}">
+      <div class="top"><span class="emoji">${esc(p.emoji)}</span><div style="min-width:0"><h3>${esc(p.name)}</h3>${p.description ? `<p>${esc(p.description)}</p>` : ''}</div>${grp ? `<span class="grp-tag">${icon('folder', 12)}Grupo</span>` : ''}</div>
+      ${grp && kids.length ? `<div class="kid-chips">${kids.slice(0, 4).map((k) => `<span>${esc(k.emoji)} ${esc(k.name)}</span>`).join('')}${kids.length > 4 ? `<span>+${kids.length - 4}</span>` : ''}</div>` : ''}
       <div class="progress-row" style="margin:0"><div class="progress"><i style="width:${pct}%"></i></div><small>${pct}%</small></div>
-      <small>${plural(ts.length - done, 'aberta', 'abertas')} · ${plural(done, 'concluída', 'concluídas')}</small>
+      <small>${grp ? `${plural(kids.length, 'projeto', 'projetos')} · ` : ''}${plural(ts.length - done, 'aberta', 'abertas')} · ${plural(done, 'concluída', 'concluídas')}</small>
     </a>`;
   }
 
@@ -1297,6 +1390,27 @@
   const activityArea = (p) => `<section class="card">${timeline(S.activity.filter((a) => a.project_id === p.id))}</section>`;
   const tasksArea = (p) => (S.route.tab === 'board' ? boardArea(p) : S.route.tab === 'activity' ? activityArea(p) : listArea(p));
 
+  function groupView(g) {
+    const kids = kidsOf(g);
+    const ts = realTasks().filter((t) => kids.some((k) => k.id === t.project_id));
+    const done = ts.filter((t) => t.status === 'done').length;
+    const doing = ts.filter((t) => t.status === 'doing').length;
+    const pct = ts.length ? Math.round((done / ts.length) * 100) : 0;
+    return `
+      <div class="page-head proj-head">
+        <div class="ph-main"><div class="emoji-lg">${esc(g.emoji)}</div><div style="min-width:0"><h1>${esc(g.name)}</h1>${g.description ? `<p class="sub">${esc(g.description)}</p>` : ''}</div></div>
+        <button class="btn ghost only-wide" data-action="edit-project" data-id="${g.id}">${icon('edit', 16)}Editar</button>
+        <div class="ph-acts only-narrow"><button type="button" class="icon-btn" data-action="edit-project" data-id="${g.id}" aria-label="Editar grupo">${icon('edit', 18)}</button></div>
+      </div>
+      <div class="progress-row"><div class="progress"><i style="width:${pct}%"></i></div><span>${done} de ${ts.length} concluídas</span></div>
+      <div class="stats grp-stats">
+        <div class="stat hero"><b>${ts.length - done}</b><span>${ts.length - done === 1 ? 'tarefa aberta' : 'tarefas abertas'}</span></div>
+        <div class="stat"><b>${doing}</b><span>em andamento</span></div>
+        <div class="stat"><b>${kids.length}</b><span>${kids.length === 1 ? 'projeto' : 'projetos'}</span></div>
+      </div>
+      <h2 class="section-title"><span>Projetos do grupo</span><button type="button" class="btn" data-action="new-project" data-parent="${g.id}">${icon('plus', 16)}Novo projeto</button></h2>
+      ${kids.length ? `<div class="proj-grid">${kids.map(projCard).join('')}</div>` : '<div class="card empty sm"><p>Este grupo ainda não tem projetos. Crie o primeiro para começar.</p></div>'}`;
+  }
   function projectView(p) {
     const ts = realTasks().filter((t) => t.project_id === p.id);
     const done = ts.filter((t) => t.status === 'done').length;
@@ -1304,6 +1418,7 @@
     const tab = S.route.tab;
     const tabLink = (id, label, ic) => `<a href="#/p/${p.id}${id === 'list' ? '' : '/' + id}" class="${tab === id ? 'on' : ''}">${icon(ic, 15)}${label}</a>`;
     return `
+      ${nested(p) ? `<a class="crumb" href="#/p/${parentOf(p).id}">${icon('chev', 13)}${esc(parentOf(p).emoji)} ${esc(parentOf(p).name)}</a>` : ''}
       <div class="page-head proj-head">
         <div class="ph-main"><div class="emoji-lg">${esc(p.emoji)}</div><div style="min-width:0"><h1>${esc(p.name)}</h1>${p.description ? `<p class="sub">${esc(p.description)}</p>` : ''}</div></div>
         <button class="btn ghost only-wide" data-action="edit-project" data-id="${p.id}">${icon('edit', 16)}Editar</button>
@@ -1378,7 +1493,8 @@
     const cloud = Store.mode === 'cloud';
     const openCount = (id) => realTasks().filter((t) => t.project_id === id && t.status !== 'done').length || '';
     const body = kind === 'projects'
-      ? `${liveProjects().map((p) => `<a class="nav-item" href="#/p/${p.id}" data-action="close-overlay"><span class="emoji">${esc(p.emoji)}</span>${pdot(p)}<span class="grow">${esc(p.name)}</span><span class="count">${openCount(p.id)}</span></a>`).join('') || `<div class="nav-empty">${S.projects.length ? 'Nenhum projeto ativo.' : 'Nenhum projeto ainda.'}</div>`}
+      ? `${topLive().length > 1 ? `<button type="button" class="nav-item" data-action="reorder-toggle" aria-pressed="${reorderMode}"><span class="nav-ico">${icon(reorderMode ? 'check' : 'updown')}</span><span class="grow">${reorderMode ? 'Concluir ordem' : 'Ordenar projetos'}</span></button>` : ''}
+        ${projNav(true)}
         <button type="button" class="nav-item" data-action="new-project">${icon('plus')}<span class="grow">Novo projeto</span></button>
         ${archivedNav()}`
       : `<a class="nav-item" href="#/pomodoro" data-action="close-overlay">${icon('timer')}<span class="grow">Pomodoro</span></a>
@@ -1389,6 +1505,14 @@
         ${cloud ? `<button type="button" class="nav-item" data-action="signout">${icon('logout')}<span class="grow">Sair</span></button>` : ''}`;
     blurIn(overlay);
     overlay.innerHTML = `<div class="overlay sheet-bg" data-action="close-overlay-bg"><div class="sheet" role="dialog" aria-label="${kind === 'projects' ? 'Projetos' : 'Mais'}">${body}</div></div>`;
+  }
+  // Redesenha a folha "Projetos" sem repetir a animação de entrada e mantendo a rolagem.
+  function refreshSheet() {
+    const old = overlay.querySelector('.sheet'), top = old ? old.scrollTop : 0;
+    sheet('projects');
+    const sh = overlay.querySelector('.sheet'), bg = overlay.querySelector('.sheet-bg');
+    if (bg) bg.classList.add('still');
+    if (sh) { sh.classList.add('still'); sh.scrollTop = top; }
   }
   function taskSheet(id) {
     const t = getTask(id);
@@ -1405,7 +1529,7 @@
   }
 
   const projectChoices = (t) => liveProjects().filter((p) => p.id !== t.project_id)
-    .map((p) => `<button type="button" class="nav-item" data-action="move-project" data-id="${t.id}" data-value="${p.id}"><span class="emoji">${esc(p.emoji)}</span>${pdot(p)}<span class="grow">${esc(p.name)}</span></button>`).join('');
+    .map((p) => `<button type="button" class="nav-item" data-action="move-project" data-id="${t.id}" data-value="${p.id}"><span class="emoji">${esc(p.emoji)}</span>${pdot(p)}<span class="grow">${esc(pathName(p))}</span></button>`).join('');
   function moveSheet(id) {
     const t = getTask(id);
     if (!t) return;
@@ -1438,13 +1562,14 @@
   function newTaskSheet() {
     const live = liveProjects();
     if (!live.length) { projectDialog(null); return; }
-    const cur = S.route.view === 'project' && live.some((p) => p.id === S.route.id) ? S.route.id : live[0].id;
+    const rp = S.route.view === 'project' ? getProject(S.route.id) : null;
+    const cur = rp && live.some((p) => p.id === rp.id) ? rp.id : rp && isGroup(rp) && kidsOf(rp)[0] ? kidsOf(rp)[0].id : live[0].id;
     blurIn(overlay);
     overlay.innerHTML = `<div class="overlay sheet-bg" data-action="close-overlay-bg"><div class="sheet" role="dialog" aria-label="Nova tarefa">
       <div class="sheet-title">Nova tarefa</div>
       <form data-form="sheet-add" autocomplete="off">
         <input class="input" id="sa-title" name="title" placeholder="O que precisa ser feito?" required maxlength="120" aria-label="Título">
-        ${live.length > 1 ? `<select class="select" name="project" aria-label="Projeto">${live.map((p) => `<option value="${p.id}" ${p.id === cur ? 'selected' : ''}>${esc(p.emoji)} ${esc(p.name)}</option>`).join('')}</select>` : `<input type="hidden" name="project" value="${cur}">`}
+        ${live.length > 1 ? `<select class="select" name="project" aria-label="Projeto">${live.map((p) => `<option value="${p.id}" ${p.id === cur ? 'selected' : ''}>${esc(p.emoji)} ${esc(pathName(p))}</option>`).join('')}</select>` : `<input type="hidden" name="project" value="${cur}">`}
         <div class="split">
           <label class="field-in"><span class="lbl">Prazo</span><input class="input" type="date" name="due" aria-label="Prazo"></label>
           <label class="field-in"><span class="lbl">Prioridade</span><select class="select" name="priority" aria-label="Prioridade">${[1, 2, 3, 4, 5].map((k) => `<option value="${k}" ${k === 3 ? 'selected' : ''}>${PRIO[k]}</option>`).join('')}</select></label>
@@ -1472,7 +1597,7 @@
     let view = '', title = APP_NAME;
     if (S.route.view === 'project') {
       const p = getProject(S.route.id);
-      if (p && !isArchived(p)) { view = projectView(p); title = p.name; } else {
+      if (p && !isArchived(p)) { view = isGroup(p) ? groupView(p) : projectView(p); title = p.name; } else {
         S.route = { view: 'home' };
         try { history.replaceState(null, '', location.pathname + location.search + '#/'); } catch (e) {}
       }
@@ -1668,12 +1793,17 @@
   }
   function closeOverlay() { blurIn(overlay); overlay.innerHTML = ''; drawerId = null; dlgRec = null; setTimeout(restoreFocus, 0); }
 
-  function projectDialog(p) {
+  function projectDialog(p, opts) {
     const emoji = p ? p.emoji : EMOJIS[0];
-    blurIn(overlay); overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="dialog" aria-label="${p ? 'Editar projeto' : 'Novo projeto'}">
-      <h2>${p ? 'Editar projeto' : 'Novo projeto'}</h2>
+    const grp = isGroup(p), groups = liveGroups().filter((g) => !p || g.id !== p.id);
+    const curParent = p ? (p.parent_id || '') : ((opts && opts.parent) || '');
+    const ttl = p ? (grp ? 'Editar grupo' : 'Editar projeto') : 'Novo projeto';
+    blurIn(overlay); overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="dialog" aria-label="${ttl}">
+      <h2>${ttl}</h2>
       <form data-form="project" data-id="${p ? p.id : ''}">
+        ${!p ? '<div class="field"><label for="pj-kind">Tipo</label><select class="select" id="pj-kind" name="kind"><option value="project">Projeto (tem tarefas)</option><option value="group">Grupo (reúne projetos)</option></select></div>' : ''}
         <div class="field"><label for="pj-name">Nome</label><input class="input" id="pj-name" name="name" value="${esc(p ? p.name : '')}" placeholder="Ex.: Site portfólio" required maxlength="60"></div>
+        ${!grp && groups.length ? `<div class="field" id="pj-parent-wrap"><label for="pj-parent">Dentro de</label><select class="select" id="pj-parent" name="parent"><option value="">Nenhum grupo</option>${groups.map((g) => `<option value="${g.id}" ${g.id === curParent ? 'selected' : ''}>${esc(g.emoji)} ${esc(g.name)}</option>`).join('')}</select></div>` : ''}
         <div class="field"><label for="pj-desc">Descrição</label><input class="input" id="pj-desc" name="description" value="${esc(p ? p.description : '')}" placeholder="Opcional" maxlength="120"></div>
         <div class="field"><label for="pj-emoji">Ícone</label>
           <input class="input emoji-input" id="pj-emoji" name="emoji" value="${esc(emoji)}" placeholder="😀" autocomplete="off" aria-label="Emoji do projeto">
@@ -1683,7 +1813,7 @@
           <div class="color-pick"><button type="button" class="sw none ${!colorOf(p) ? 'on' : ''}" data-action="pick-color" data-value="" aria-label="Sem cor"></button>${COLORS.map((c) => `<button type="button" class="sw ${colorOf(p) === c ? 'on' : ''}" style="background:${c}" data-action="pick-color" data-value="${c}" aria-label="Cor ${c}"></button>`).join('')}</div></div>
         <div class="acts">
           ${p ? `<div class="l"><button type="button" class="btn" data-action="archive-project" data-id="${p.id}">${icon('archive', 15)}Arquivar</button><button type="button" class="btn danger ghost" data-action="delete-project" data-id="${p.id}">Excluir</button></div>` : '<span></span>'}
-          <div class="r"><button type="button" class="btn" data-action="close-overlay">Cancelar</button><button class="btn primary" type="submit">${p ? 'Salvar' : 'Criar projeto'}</button></div>
+          <div class="r"><button type="button" class="btn" data-action="close-overlay">Cancelar</button><button class="btn primary" type="submit">${p ? 'Salvar' : 'Criar'}</button></div>
         </div>
       </form></div></div>`;
     setTimeout(() => { const i = document.getElementById('pj-name'); if (i) i.focus(); }, 30);
@@ -1697,18 +1827,18 @@
     if (recs) parts.push(`<b>${plural(recs, 'recorrência', 'recorrências')}</b>`);
     blurIn(overlay); overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="alertdialog" aria-label="Excluir projeto" aria-describedby="del-text">
       <h2>Excluir projeto?</h2>
-      <p class="dlg-text" id="del-text">${parts.length ? `Excluir “${esc(p.name)}” apaga ${parts.join(' e ')}, com o histórico e os marcos.` : `“${esc(p.name)}” não tem tarefas. O histórico e os marcos também saem.`}${isArchived(p) ? '' : ' Para só tirar da tela, arquive.'}</p>
+      <p class="dlg-text" id="del-text">${isGroup(p) ? `Excluir o grupo “${esc(p.name)}” não apaga os ${plural(S.projects.filter((k) => k.parent_id === p.id).length, 'projeto', 'projetos')} dentro dele: eles voltam para a lista principal.` : parts.length ? `Excluir “${esc(p.name)}” apaga ${parts.join(' e ')}, com o histórico e os marcos.` : `“${esc(p.name)}” não tem tarefas. O histórico e os marcos também saem.`}${isArchived(p) ? '' : ' Para só tirar da tela, arquive.'}</p>
       <div class="acts"><button type="button" class="btn danger ghost" data-action="confirm-delete-project" data-id="${p.id}">Excluir projeto</button>
         <div class="r"><button type="button" class="btn" data-action="${isArchived(p) ? 'archived' : 'close-overlay'}">Cancelar</button>${isArchived(p) ? '' : `<button type="button" class="btn primary" data-action="archive-project" data-id="${p.id}">Arquivar</button>`}</div></div>
     </div></div>`;
   }
   function archivedDialog() {
-    const list = archivedProjects();
+    const list = archivedTop();
     if (!list.length) { closeOverlay(); return; }
     drawerId = null; dlgRec = null;
     blurIn(overlay); overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="dialog" aria-label="Projetos arquivados">
       <h2>Projetos arquivados</h2>
-      <ul class="arch-list">${list.map((p) => `<li><span class="emoji">${esc(p.emoji)}</span><span class="fin-txt"><b>${esc(p.name)}</b><small>${plural(S.tasks.filter((t) => t.project_id === p.id && !t.recurrence).length, 'tarefa', 'tarefas')} · desde ${shortDate(ymd(new Date(p.archived_at)))}</small></span>
+      <ul class="arch-list">${list.map((p) => `<li><span class="emoji">${esc(p.emoji)}</span><span class="fin-txt"><b>${esc(p.name)}</b><small>${isGroup(p) ? plural(S.projects.filter((k) => k.parent_id === p.id).length, 'projeto', 'projetos') : plural(S.tasks.filter((t) => t.project_id === p.id && !t.recurrence).length, 'tarefa', 'tarefas')} · desde ${shortDate(ymd(new Date(p.archived_at)))}</small></span>
         <button type="button" class="btn" data-action="restore-project" data-id="${p.id}" aria-label="Restaurar ${esc(p.name)}">Restaurar</button>
         <button type="button" class="icon-btn" data-action="delete-project" data-id="${p.id}" aria-label="Excluir ${esc(p.name)}">${icon('trash', 17)}</button></li>`).join('')}</ul>
       <p class="dlg-text">A busca geral ainda encontra as tarefas destes projetos.</p>
@@ -1889,7 +2019,7 @@
       case 'signout': Store.signOut(); break;
       case 'retry-load': retryLoad(); break;
       case 'auth-switch': S.authMode = S.authMode === 'signin' ? 'signup' : 'signin'; S.authMsg = null; render(); break;
-      case 'new-project': S.sidebarOpen = false; render(); projectDialog(null); break;
+      case 'new-project': S.sidebarOpen = false; render(); projectDialog(null, { parent: el.dataset.parent || '' }); break;
       case 'edit-project': projectDialog(getProject(id)); break;
       case 'new-recurring': recurringDialog(id); break;
       case 'sheet-recurring': {
@@ -1899,6 +2029,35 @@
       }
       case 'project-menu': projectSheet(id); break;
       case 'home-prefs': homePrefsDialog(); break;
+      case 'home-move': {
+        const k = el.dataset.value, o = homeOrder(), i = o.indexOf(k), j = i + Number(el.dataset.dir);
+        if (i < 0 || j < 0 || j >= o.length) break;
+        [o[i], o[j]] = [o[j], o[i]];
+        saveHomeCfg({ ...homeCfg(), order: o });
+        render(); homePrefsDialog(); focusHome('home-move', k, el.dataset.dir);
+        break;
+      }
+      case 'home-size': {
+        const k = el.dataset.value;
+        saveHomeCfg({ ...homeCfg(), size: { ...(homeCfg().size || {}), [k]: homeSize(k) === 'full' ? 'half' : 'full' } });
+        render(); homePrefsDialog(); focusHome('home-size', k, '');
+        break;
+      }
+      case 'home-reset':
+        try { localStorage.removeItem('taskhub:homecfg'); localStorage.removeItem('taskhub:home'); } catch (e) {}
+        render(); homePrefsDialog();
+        break;
+      case 'reorder-toggle': reorderMode = !reorderMode; render(); if (el.closest('.sheet')) refreshSheet(); break;
+      case 'proj-move': {
+        const dir = Number(el.dataset.dir), inSheet = !!el.closest('.sheet');
+        moveProject(id, dir);
+        render(); if (inSheet) refreshSheet();
+        const q = (d) => document.querySelector(`[data-action="proj-move"][data-id="${id}"][data-dir="${d}"]`);
+        const b = q(dir) && !q(dir).disabled ? q(dir) : q(-dir);
+        if (b && !b.disabled) b.focus();
+        break;
+      }
+      case 'proj-fold': { if (foldSet.has(id)) foldSet.delete(id); else foldSet.add(id); saveFold(); render(); if (el.closest('.sheet')) refreshSheet(); break; }
       case 'search': searchDialog(); break;
       case 'search-open': openFound(el.dataset.kind, id, el.dataset.line); break;
       case 'd-menu': {
@@ -1941,7 +2100,9 @@
         const p = getProject(id);
         if (!p) break;
         closeOverlay();
-        archiveProject(p);
+        const ts = nowISO(), kids = isGroup(p) ? kidsOf(p) : [];
+        const sub = kids.map((k) => ({ k, resume: archiveProject(k, ts, true) }));
+        archiveProject(p, ts, false, sub);
         location.hash = '#/';
         render();
         break;
@@ -2110,7 +2271,7 @@
       case 'board-tab': S.boardTab = el.dataset.value; renderTasksArea(); break;
       case 'new-task-sheet': newTaskSheet(); break;
       case 'open-task': openDrawer(id); break;
-      case 'tab-sheet': sheet(el.dataset.value); break;
+      case 'tab-sheet': reorderMode = false; sheet(el.dataset.value); break;
       case 'task-menu': taskSheet(id); break;
       case 'move-to': if (getTask(id)) moveTask(id, el.dataset.value, null); break;
       case 'sheet-delete': { const t = getTask(id); if (t) { deleteTask(t); render(); } break; }
@@ -2185,12 +2346,20 @@
       const name = String(f.get('name')).trim();
       if (!name) return;
       const data = { name, description: String(f.get('description')).trim(), emoji: String(f.get('emoji') || '').trim() || '📁', color: COLORS.includes(String(f.get('color'))) ? String(f.get('color')) : '' };
+      const isG = String(f.get('kind') || '') === 'group';
+      const parId = String(f.get('parent') || '');
+      const par = parId ? liveGroups().find((g) => g.id === parId) : null;
       if (form.dataset.id) {
-        updateProject(getProject(form.dataset.id), data);
+        const cur = getProject(form.dataset.id);
+        if (!isGroup(cur) && f.has('parent') && (cur.parent_id || null) !== (par ? par.id : null)) {
+          data.parent_id = par ? par.id : null;
+          data.position = (par ? kidsOf(par) : topLive()).reduce((m, x) => Math.max(m, x.position || 0), 0) + 1;
+        }
+        updateProject(cur, data);
         closeOverlay();
         render();
       } else {
-        const p = createProject(data);
+        const p = createProject({ ...data, is_group: isG, parent_id: isG || !par ? null : par.id });
         closeOverlay();
         location.hash = `#/p/${p.id}`;
         render();
@@ -2306,6 +2475,7 @@
     }
     if (ds.fin === 'status' || ds.fin === 'sort') { S.finF[ds.fin] = el.value; render(); return; }
     if (el.id === 'accent-custom') { appearanceDialog(); return; }
+    if (el.id === 'pj-kind') { const g = el.value === 'group', w = document.getElementById('pj-parent-wrap'), sl = document.getElementById('pj-parent'); if (w) w.hidden = g; if (sl) sl.disabled = g; return; }
     if (ds.home) { const off = homeHidden().filter((k) => k !== ds.home); saveHomeHidden(el.checked ? off : [...off, ds.home]); render(); return; }
     if (el.id === 'water-goal') { waterSet({ goal: clamp(parseInt(el.value, 10) || waterGoal(), 1, 30) }); render(); return; }
     if (el.id === 'sheet-due') {
@@ -2485,6 +2655,44 @@
       render();
     }, () => {});
   });
+
+  /* arrastar projetos no menu lateral (desktop) */
+  const pdropZone = (e, r, src) => {
+    const tgt = getProject(r.dataset.pdrag), b = r.getBoundingClientRect(), y = (e.clientY - b.top) / b.height;
+    if (tgt && isGroup(tgt) && src && !isGroup(src) && y > 0.28 && y < 0.72) return 'into';
+    return y < 0.5 ? 'before' : 'after';
+  };
+  const pdropClear = () => document.querySelectorAll('.nav-row.dragging, .drop-before, .drop-after, .drop-into').forEach((n) => n.classList.remove('dragging', 'drop-before', 'drop-after', 'drop-into'));
+  document.addEventListener('dragstart', (e) => {
+    const r = e.target.closest && e.target.closest('[data-pdrag]');
+    if (!r) return;
+    pdragId = r.dataset.pdrag;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', pdragId);
+    setTimeout(() => r.classList.add('dragging'), 0);
+  });
+  document.addEventListener('dragover', (e) => {
+    if (!pdragId) return;
+    const r = e.target.closest && e.target.closest('[data-pdrag]');
+    if (!r || r.dataset.pdrag === pdragId) return;
+    e.preventDefault();
+    const z = pdropZone(e, r, getProject(pdragId));
+    document.querySelectorAll('.drop-before, .drop-after, .drop-into').forEach((n) => n.classList.remove('drop-before', 'drop-after', 'drop-into'));
+    r.classList.add('drop-' + z);
+  });
+  document.addEventListener('drop', (e) => {
+    if (!pdragId) return;
+    const id = pdragId;
+    pdragId = null;
+    const r = e.target.closest && e.target.closest('[data-pdrag]');
+    if (!r) { pdropClear(); return; }
+    e.preventDefault();
+    const z = pdropZone(e, r, getProject(id));
+    pdropClear();
+    dropProject(id, r.dataset.pdrag, z);
+    render();
+  });
+  document.addEventListener('dragend', () => { pdragId = null; pdropClear(); });
 
   /* swipe nas tarefas (toque): direita conclui, esquerda abre opções */
   let sw = null, lastSwipe = 0;
