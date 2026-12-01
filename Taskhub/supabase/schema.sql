@@ -121,6 +121,16 @@ create table if not exists public.finance_receipts (
   received_on date,
   created_at timestamptz not null default now()
 );
+create table if not exists public.finance_meal (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  item_id uuid not null references public.finance_items(id) on delete cascade,
+  day date not null default current_date,
+  amount numeric(14,2) not null default 0,
+  note text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists finance_meal_item_idx on public.finance_meal (item_id);
 create index if not exists finance_receipts_item_idx on public.finance_receipts (item_id);
 create index if not exists finance_receipts_line_idx on public.finance_receipts (line_id);
 create index if not exists tasks_project_idx on public.tasks (project_id);
@@ -131,7 +141,7 @@ create index if not exists milestones_project_idx on public.milestones (project_
 do $$
 declare t text;
 begin
-  foreach t in array array['projects','tasks','milestones','activity','water_log','finance_items','finance_payments','finance_lines','finance_receipts'] loop
+  foreach t in array array['projects','tasks','milestones','activity','water_log','finance_items','finance_payments','finance_lines','finance_receipts','finance_meal'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "%s_own" on public.%I', t, t);
     execute format(

@@ -92,6 +92,7 @@
     archive: '<path d="M4 4h16v4H4zM5 8v12h14V8M10 12h4"/>',
     up: '<path d="m6 15 6-6 6 6"/>',
     down: '<path d="m6 9 6 6 6-6"/>',
+    utensils: '<path d="M7 3v7M5 3v5a2 2 0 0 0 4 0V3M7 10v11M17 3c-2 1.5-3 4-3 7 0 1.6 1 2.5 3 2.5V21"/>',
     updown: '<path d="M8 20V5M8 5 4.5 8.5M8 5l3.5 3.5M16 4v15M16 19l-3.5-3.5M16 19l3.5-3.5"/>'
   };
   const icon = (n, s = 18) =>
@@ -131,7 +132,7 @@
 
   /* ---------- estado ---------- */
   const S = {
-    projects: [], tasks: [], activity: [], milestones: [], water: [], finItems: [], finPays: [], finLines: [], finRecs: [], finTab: 'month', finF: { q: '', type: 'all', status: 'all', sort: 'due' }, finMonth: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })(), user: null, loading: true, loadError: false,
+    projects: [], tasks: [], activity: [], milestones: [], water: [], finItems: [], finPays: [], finLines: [], finRecs: [], finMeal: [], finTab: 'month', finF: { q: '', type: 'all', status: 'all', sort: 'due' }, finMonth: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })(), user: null, loading: true, loadError: false,
     hideValues: (() => { try { return localStorage.getItem('taskhub:hidevalues') === '1'; } catch (e) { return false; } })(),
     heatDay: null, justDone: null, waterEdit: false, heatFull: false, filtersOpen: false, boardTab: 'todo',
     sort: (() => { try { const v = localStorage.getItem('taskhub:sort'); return SORTS[v] ? v : 'priority'; } catch (e) { return 'priority'; } })(),
@@ -200,6 +201,7 @@
     S.finPays = data.finance_payments || [];
     S.finLines = (data.finance_lines || []).map((l) => ({ ...l, amount: Number(l.amount) || 0, splits: Array.isArray(l.splits) ? l.splits : [] }));
     S.finRecs = (data.finance_receipts || []).map((r) => ({ ...r, amount: Number(r.amount) || 0 }));
+    S.finMeal = (data.finance_meal || []).map((r) => ({ ...r, amount: Number(r.amount) || 0 }));
     S.tasks = (data.tasks || []).map((t) => ({
       labels: [], checklist: [], time_spent: 0, timer_started_at: null, recurrence: null, recur_next: null, recur_source: null,
       ...t,
@@ -658,7 +660,7 @@
     let d;
     try { d = JSON.parse(await file.text()); } catch (e) { toast('Arquivo inválido.', 'error'); return; }
     const pick = (k) => (Array.isArray(d[k]) ? d[k].filter((r) => r && r.id).map((r) => { const { user_id, ...row } = r; return row; }) : []);
-    const set = { projects: pick('projects'), milestones: pick('milestones'), tasks: pick('tasks'), activity: pick('activity'), water_log: pick('water_log'), finance_items: pick('finance_items'), finance_payments: pick('finance_payments'), finance_lines: pick('finance_lines'), finance_receipts: pick('finance_receipts') };
+    const set = { projects: pick('projects'), milestones: pick('milestones'), tasks: pick('tasks'), activity: pick('activity'), water_log: pick('water_log'), finance_items: pick('finance_items'), finance_payments: pick('finance_payments'), finance_lines: pick('finance_lines'), finance_receipts: pick('finance_receipts'), finance_meal: pick('finance_meal') };
     set.projects.sort((a, b) => (a.parent_id ? 1 : 0) - (b.parent_id ? 1 : 0));
     if (!Object.values(set).some((a) => a.length)) { toast('Nenhum dado encontrado no arquivo.', 'error'); return; }
     if (!confirm(`Importar ${set.projects.length} projetos e ${set.tasks.length} tarefas? Itens com o mesmo id são atualizados; nada é apagado.`)) return;
@@ -1909,7 +1911,7 @@
       let m = cur;
       if (l && l.start_month && !finLineOcc(l, cur)) m = l.start_month > cur ? l.start_month : addMonths(l.start_month, (l.installments || 1) - 1);
       S.finMonth = m; go(`#/financas/item/${it.id}`);
-    } else if (it.kind === 'account' || it.kind === 'saving') { S.finTab = 'savings'; go('#/financas'); }
+    } else if (it.kind === 'account' || it.kind === 'saving' || it.kind === 'meal') { S.finTab = 'savings'; go('#/financas'); }
     else if (finOcc(it, cur)) { S.finMonth = cur; S.finTab = 'month'; S.finF = { q: it.name, type: 'all', status: 'all', sort: S.finF.sort }; go('#/financas'); }
     else { closeOverlay(); finDialog(null, it); }
   }
@@ -2203,6 +2205,14 @@
         break;
       }
       case 'fin-new': finDialog(el.dataset.value, null); break;
+      case 'fin-meal-new': finMealDialog(el.dataset.id, el.dataset.value); break;
+      case 'fin-meal-del': {
+        const x = S.finMeal.find((y) => y.id === el.dataset.id);
+        if (!x) break;
+        finRemove('Lançamento removido', 'finance_meal', x.id, { finMeal: (y) => y.id === x.id });
+        render();
+        break;
+      }
       case 'fin-edit': { const it = finItem(el.dataset.id); if (it) finDialog(null, it); break; }
       case 'fin-pay': finPayDialog(el.dataset.id, el.dataset.month); break;
       case 'fin-date': finDateDialog(el.dataset.id, el.dataset.month); break;
@@ -2260,7 +2270,7 @@
         const it = finItem(el.dataset.id);
         if (!it) break;
         const mine = (x) => x.item_id === it.id;
-        finRemove('Item excluído', 'finance_items', it.id, { finItems: (x) => x.id === it.id, finPays: mine, finLines: mine, finRecs: mine });
+        finRemove('Item excluído', 'finance_items', it.id, { finItems: (x) => x.id === it.id, finPays: mine, finLines: mine, finRecs: mine, finMeal: mine });
         closeOverlay();
         if (S.route.item === it.id) location.hash = '#/financas'; else render();
         break;
@@ -2390,6 +2400,8 @@
       finRecDateSubmit(form);
     } else if (kind === 'finrecv') {
       finRecvSubmit(form);
+    } else if (kind === 'finmeal') {
+      finMealSubmit(form);
     } else if (kind === 'finextra') {
       finExtraSubmit(form);
     } else if (kind === 'finshare') {
@@ -2789,7 +2801,8 @@
     bill: { label: 'Conta a pagar', plural: 'Contas', ico: 'repeat', col: 'var(--fin-1)' },
     card: { label: 'Cartão', plural: 'Cartões', ico: 'card', col: 'var(--fin-2)' },
     debt: { label: 'Dívida', plural: 'Dívidas', ico: 'listcheck', col: 'var(--fin-3)' },
-    receivable: { label: 'A receber', plural: 'A receber', ico: 'download', col: 'var(--fin-4)' }
+    receivable: { label: 'A receber', plural: 'A receber', ico: 'download', col: 'var(--fin-4)' },
+    meal: { label: 'Vale alimentação/refeição', plural: 'VR/VA', ico: 'utensils', col: 'var(--fin-1)' }
   };
   const OUT_KINDS = ['bill', 'card', 'debt'];
   const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -2816,7 +2829,7 @@
 
   // Ocorrência do item no mês (ou null): número da parcela e dia de vencimento.
   function finOcc(it, m) {
-    if (it.kind === 'account' || it.kind === 'saving' || !it.start_month) return null;
+    if (it.kind === 'account' || it.kind === 'saving' || it.kind === 'meal' || !it.start_month) return null;
     const k = monthIdx(m) - monthIdx(it.start_month);
     if (k < 0 || (it.installments && k >= it.installments)) return null;
     const [y, mo] = m.split('-').map(Number);
@@ -3098,6 +3111,48 @@
   function finTabs() {
     return `<div class="segmented fin-tabs" role="tablist" aria-label="Seções de finanças">${[['month', 'Mês'], ['cards', 'Cartões'], ['recv', 'A receber'], ['savings', 'Reservas']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${S.finTab === k}" class="${S.finTab === k ? 'on' : ''}" data-action="fin-tab" data-value="${k}">${l}</button>`).join('')}</div>`;
   }
+  // VR/VA: saldo próprio, separado de contas, guardado e a receber. Saldo = base + créditos − gastos.
+  const finMealMoves = (id) => round2(S.finMeal.filter((x) => x.item_id === id).reduce((n, x) => n + x.amount, 0));
+  const finMealBalance = (it) => round2((Number(it.amount) || 0) + finMealMoves(it.id));
+  const finMealSpent = (m) => round2(-S.finMeal.filter((x) => x.amount < 0 && String(x.day).slice(0, 7) === m).reduce((n, x) => n + x.amount, 0));
+  function finMealTile(it) {
+    const bal = finMealBalance(it), cm = monthKey(new Date());
+    const spent = round2(-S.finMeal.filter((x) => x.item_id === it.id && x.amount < 0 && String(x.day).slice(0, 7) === cm).reduce((n, x) => n + x.amount, 0));
+    const mv = S.finMeal.filter((x) => x.item_id === it.id).sort((a, b) => String(b.day).localeCompare(String(a.day)) || String(b.created_at).localeCompare(String(a.created_at))).slice(0, 5);
+    return `<div class="fin-tile fin-meal">
+      <div class="fin-tile-h"><span class="fin-ico" style="--c:${FIN.meal.col}">${icon('utensils', 16)}</span><span class="fin-txt"><b>${esc(it.name)}</b><small>Gasto neste mês: ${money(spent)}</small></span><span class="fin-amt ${bal < 0 ? '' : 'in'}">${money(bal)}</span><button type="button" class="icon-btn sm" data-action="fin-edit" data-id="${it.id}" aria-label="Editar ${esc(it.name)}">${icon('edit', 15)}</button></div>
+      <div class="fin-meal-btns"><button type="button" class="btn sm primary" data-action="fin-meal-new" data-id="${it.id}" data-value="credit">Entrou crédito</button><button type="button" class="btn sm" data-action="fin-meal-new" data-id="${it.id}" data-value="spend">Gastei</button></div>
+      ${mv.length ? `<ul class="fin-recs">${mv.map((x) => `<li><span>${x.amount > 0 ? 'Crédito' : 'Gasto'} em ${dmy(x.day)}${x.note ? ` · ${esc(x.note)}` : ''}</span><b>${x.amount > 0 ? '+' : '−'} ${money(Math.abs(x.amount))}</b><button type="button" class="icon-btn sm" data-action="fin-meal-del" data-id="${x.id}" aria-label="Remover lançamento de ${money(Math.abs(x.amount))}">${icon('x', 14)}</button></li>`).join('')}</ul>` : ''}
+    </div>`;
+  }
+  function finMealDialog(itemId, type) {
+    const it = finItem(itemId);
+    if (!it) return;
+    const spend = type === 'spend';
+    blurIn(overlay);
+    overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="dialog" aria-label="${spend ? 'Gasto' : 'Crédito'} no ${esc(it.name)}">
+      <h2>${spend ? 'Gastei' : 'Entrou crédito'}: ${esc(it.name)}</h2>
+      <form data-form="finmeal" data-item="${it.id}" data-type="${spend ? 'spend' : 'credit'}">
+        <div class="split">
+          <div class="field"><label for="fm-amt">Valor (R$)</label><input class="input" id="fm-amt" name="amount" inputmode="decimal" placeholder="0,00" required></div>
+          <div class="field"><label for="fm-day">Data</label><input class="input" id="fm-day" name="day" type="date" value="${ymd(new Date())}" required></div>
+        </div>
+        <div class="field"><label for="fm-note">Observação (opcional)</label><input class="input" id="fm-note" name="note" placeholder="${spend ? 'Ex.: mercado, almoço' : 'Ex.: crédito do mês'}" maxlength="60"></div>
+        <div class="note">${spend ? 'Abate do saldo do vale.' : 'Soma ao saldo do vale. Não conta como dinheiro recebido.'}</div>
+        <div class="acts"><span></span><div class="r"><button type="button" class="btn" data-action="close-overlay">Cancelar</button><button class="btn primary" type="submit">Salvar</button></div></div>
+      </form></div></div>`;
+    setTimeout(() => { const i = document.getElementById('fm-amt'); if (i) i.focus(); }, 30);
+  }
+  function finMealSubmit(form) {
+    const f = new FormData(form), it = finItem(form.dataset.item), a = parseMoney(f.get('amount')), day = String(f.get('day') || ymd(new Date()));
+    if (!it) return;
+    if (!(a > 0)) { toast('Informe um valor válido', 'error'); return; }
+    const row = { id: uid(), item_id: it.id, day, amount: form.dataset.type === 'spend' ? -a : a, note: String(f.get('note') || '').trim(), created_at: nowISO() };
+    S.finMeal.push(row);
+    persist('finance_meal', row);
+    closeOverlay(); render();
+    toast(row.amount < 0 ? 'Gasto registrado' : 'Crédito registrado');
+  }
   function finAcctList(list, ico, col, sub, cls) {
     return list.length ? `<div class="fin-accts">${list.map((a) => `<button type="button" class="fin-acct" data-action="fin-edit" data-id="${a.id}"><span class="fin-ico" style="--c:${col}">${icon(ico, 16)}</span><span class="fin-txt"><b>${esc(a.name)}</b><small>${sub}</small></span><span class="fin-amt ${cls}">${money(a.amount)}</span></button>`).join('')}</div>` : '';
   }
@@ -3128,6 +3183,7 @@
     const m = S.finMonth, tab = S.finTab, es = tab === 'month' ? finMonthList(m) : finEntries(m), T = finTotals(es);
     const accts = S.finItems.filter((i) => i.kind === 'account'), saldo = accts.reduce((n, i) => n + (Number(i.amount) || 0), 0);
     const savs = S.finItems.filter((i) => i.kind === 'saving'), saved = savs.reduce((n, i) => n + (Number(i.amount) || 0), 0);
+    const meals = S.finItems.filter((i) => i.kind === 'meal'), mealTotal = meals.reduce((n, i) => n + finMealBalance(i), 0);
     const toPay = T.out - T.paidOut, toGet = T.inn - T.gotIn, pct = finPct(T.paidOut, T.out);
     let body = '';
     if (tab === 'month') {
@@ -3137,6 +3193,7 @@
         ${finCard('', 'A receber', money(toGet), `de ${money(T.inn)} no mês`)}
         ${finCard('', 'Saldo em contas', money(saldo), plural(accts.length, 'conta', 'contas'))}
         ${finCard('', 'Guardado', money(saved), savs.length ? plural(savs.length, 'reserva', 'reservas') : 'Nada cadastrado')}
+        ${meals.length ? finCard('', 'VR/VA', money(mealTotal), `gasto no mês: ${money(finMealSpent(m))}`) : ''}
         ${finCard('', 'Previsto no fim do mês', fc === null ? '—' : money(fc), fc === null ? 'só do mês atual em diante' : m === curKey ? 'saldo + a receber − a pagar' : `acumulado desde ${monthLabel(curKey).split(' de ')[0]}`)}
       </div>${finBar(pct, 'Contas pagas no mês')}
       <div class="grid-2 fin-charts">
@@ -3156,11 +3213,13 @@
       <div class="section-title"><span>Valores a receber</span><button type="button" class="btn primary sm" data-action="fin-new" data-value="receivable">${icon('plus', 16)}Novo</button></div>
       ${rs.length ? `<div class="fin-tiles">${rs.map(finRecvTile).join('')}</div>` : '<div class="card empty sm"><p>Nada a receber cadastrado. Use "Novo" para registrar pensão, clientes ou empréstimos.</p></div>'}`;
     } else {
-      body = `<div class="fin-sum" role="list">${finCard('hero', 'Saldo em contas', money(saldo), plural(accts.length, 'conta', 'contas'))}${finCard('', 'Guardado', money(saved), plural(savs.length, 'reserva', 'reservas'))}</div>
+      body = `<div class="fin-sum" role="list">${finCard('hero', 'Saldo em contas', money(saldo), plural(accts.length, 'conta', 'contas'))}${finCard('', 'Guardado', money(saved), plural(savs.length, 'reserva', 'reservas'))}${meals.length ? finCard('', 'VR/VA', money(mealTotal), plural(meals.length, 'vale', 'vales')) : ''}</div>
       <div class="section-title"><span>Contas bancárias</span><button type="button" class="btn sm" data-action="fin-new" data-value="account">${icon('plus', 16)}Adicionar</button></div>
       ${finAcctList(accts, 'wallet', 'var(--text-2)', 'Saldo', '') || '<div class="card empty sm"><p>Cadastre suas contas para ver o saldo previsto.</p></div>'}
       <div class="section-title"><span>Dinheiro guardado</span><button type="button" class="btn sm" data-action="fin-new" data-value="saving">${icon('plus', 16)}Adicionar</button></div>
-      ${finAcctList(savs, 'coin', 'var(--fin-4)', 'Guardado', 'in') || '<div class="card empty sm"><p>Registre aqui o que você já guardou: reserva, investimentos, cofrinho.</p></div>'}`;
+      ${finAcctList(savs, 'coin', 'var(--fin-4)', 'Guardado', 'in') || '<div class="card empty sm"><p>Registre aqui o que você já guardou: reserva, investimentos, cofrinho.</p></div>'}
+      <div class="section-title"><span>Vale alimentação e refeição</span><button type="button" class="btn sm" data-action="fin-new" data-value="meal">${icon('plus', 16)}Adicionar</button></div>
+      ${meals.length ? `<div class="fin-tiles">${meals.map(finMealTile).join('')}</div>` : '<div class="card empty sm"><p>Cadastre seu VR ou VA para controlar o saldo da alimentação, separado das suas contas e do que você recebe.</p></div>'}`;
     }
     return `<div class="page-head"><div><h1>Finanças</h1><p class="sub">Contas, cartões, dívidas e o que você tem a receber.</p></div><div class="fin-head-tools">${tab === 'month' || tab === 'cards' ? finMonthNav() : ''}${finEye()}</div></div>
       ${finTabs()}${body}`;
@@ -3547,20 +3606,20 @@
     blurIn(overlay);
     overlay.innerHTML = `<div class="overlay sheet-bg" data-action="close-overlay-bg"><div class="sheet" role="dialog" aria-label="O que adicionar">
       <div class="sheet-title">O que adicionar?</div>
-      ${['bill', 'card', 'debt', 'receivable', 'account', 'saving'].map((k) => `<button type="button" class="nav-item" data-action="fin-new" data-value="${k}"><span class="nav-ico">${icon(FIN[k].ico)}</span><span class="grow">${FIN[k].label}</span></button>`).join('')}</div></div>`;
+      ${['bill', 'card', 'debt', 'receivable', 'account', 'saving', 'meal'].map((k) => `<button type="button" class="nav-item" data-action="fin-new" data-value="${k}"><span class="nav-ico">${icon(FIN[k].ico)}</span><span class="grow">${FIN[k].label}</span></button>`).join('')}</div></div>`;
   }
   function finDialog(kind, it) {
-    const k = it ? it.kind : kind, acc = k === 'account' || k === 'saving';
+    const k = it ? it.kind : kind, acc = k === 'account' || k === 'saving' || k === 'meal';
     if (k === 'receivable') { finRecvDialog(it); return; }
     const dueLbl = k === 'receivable' ? 'Dia do recebimento' : 'Dia do vencimento';
-    const hint = { bill: 'Valor fixo que se repete todo mês.', card: 'Valor habitual é opcional. Depois de criar, abra o cartão para detalhar os lançamentos (compras parceladas, contas de outras pessoas).', debt: 'Informe o valor da parcela e quantas parcelas faltam desde o mês inicial.', receivable: 'Valor de cada parcela. Depois de criar, abra o item para registrar o que já recebeu, mesmo em partes. Para valor único, use 1 mês.', account: 'O saldo é atualizado por você, quando quiser.', saving: 'Informe quanto já está guardado. Atualize o valor quando guardar mais ou retirar.' }[k];
+    const hint = { bill: 'Valor fixo que se repete todo mês.', card: 'Valor habitual é opcional. Depois de criar, abra o cartão para detalhar os lançamentos (compras parceladas, contas de outras pessoas).', debt: 'Informe o valor da parcela e quantas parcelas faltam desde o mês inicial.', receivable: 'Valor de cada parcela. Depois de criar, abra o item para registrar o que já recebeu, mesmo em partes. Para valor único, use 1 mês.', account: 'O saldo é atualizado por você, quando quiser.', saving: 'Informe quanto já está guardado. Atualize o valor quando guardar mais ou retirar.', meal: 'Informe o saldo atual do vale. Depois use “Entrou crédito” e “Gastei” para atualizar. Não conta como dinheiro recebido nem entra no saldo das contas.' }[k];
     blurIn(overlay);
     overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="dialog" aria-label="${it ? 'Editar' : 'Novo'}: ${FIN[k].label}">
       <h2>${it ? 'Editar' : 'Novo'}: ${FIN[k].label.toLowerCase()}</h2>
       <form data-form="finance" data-id="${it ? it.id : ''}" data-kind="${k}">
-        <div class="field"><label for="fn-name">Nome</label><input class="input" id="fn-name" name="name" value="${esc(it ? it.name : '')}" placeholder="${{ bill: 'Ex.: Internet', card: 'Ex.: Nubank', debt: 'Ex.: Financiamento', receivable: 'Ex.: Cliente Duo', account: 'Ex.: Conta corrente', saving: 'Ex.: Reserva de emergência' }[k]}" required maxlength="60"></div>
+        <div class="field"><label for="fn-name">Nome</label><input class="input" id="fn-name" name="name" value="${esc(it ? it.name : '')}" placeholder="${{ bill: 'Ex.: Internet', card: 'Ex.: Nubank', debt: 'Ex.: Financiamento', receivable: 'Ex.: Cliente Duo', account: 'Ex.: Conta corrente', saving: 'Ex.: Reserva de emergência', meal: 'Ex.: Alelo, Sodexo, VR' }[k]}" required maxlength="60"></div>
         <div class="split">
-          <div class="field"><label for="fn-amt">${k === 'saving' ? 'Valor guardado (R$)' : acc ? 'Saldo (R$)' : k === 'card' ? 'Valor habitual (R$)' : k === 'debt' || k === 'receivable' ? 'Valor da parcela (R$)' : 'Valor (R$)'}</label><input class="input" id="fn-amt" name="amount" inputmode="decimal" value="${it && it.amount ? String(it.amount).replace('.', ',') : ''}" placeholder="0,00" ${k === 'card' || acc ? '' : 'required'}></div>
+          <div class="field"><label for="fn-amt">${k === 'saving' ? 'Valor guardado (R$)' : k === 'meal' ? 'Saldo atual (R$)' : acc ? 'Saldo (R$)' : k === 'card' ? 'Valor habitual (R$)' : k === 'debt' || k === 'receivable' ? 'Valor da parcela (R$)' : 'Valor (R$)'}</label><input class="input" id="fn-amt" name="amount" inputmode="decimal" value="${(() => { const sh = it ? (k === 'meal' ? finMealBalance(it) : it.amount) : 0; return sh ? String(sh).replace('.', ',') : ''; })()}" placeholder="0,00" ${k === 'card' || acc ? '' : 'required'}></div>
           ${acc ? '' : `<div class="field"><label for="fn-day">${dueLbl}</label><input class="input" id="fn-day" name="due_day" type="number" min="1" max="31" value="${it && it.due_day ? it.due_day : new Date().getDate()}" required></div>`}
         </div>
         ${acc ? '' : `<div class="split">
@@ -3577,7 +3636,7 @@
     const it = finItem(id);
     if (!it) return;
     if (month) S.finMonth = month;
-    if (it.kind === 'account' || it.kind === 'saving') { finDialog(null, it); return; }
+    if (it.kind === 'account' || it.kind === 'saving' || it.kind === 'meal') { finDialog(null, it); return; }
     const m = S.finMonth, e = finEntries(m).find((x) => x.it.id === id);
     if (!e) return;
     blurIn(overlay);
@@ -3596,14 +3655,14 @@
     const name = String(f.get('name')).trim();
     if (!name) return;
     const amount = parseMoney(f.get('amount'));
-    if (amount == null && k !== 'card' && k !== 'account' && k !== 'saving') { toast('Informe um valor válido', 'error'); return; }
-    const inst = parseInt(f.get('installments'), 10);
+    if (amount == null && k !== 'card' && k !== 'account' && k !== 'saving' && k !== 'meal') { toast('Informe um valor válido', 'error'); return; }
+    const inst = parseInt(f.get('installments'), 10), noSched = k === 'account' || k === 'saving' || k === 'meal';
     const row = {
       ...(old || { id: uid(), created_at: nowISO(), note: '' }),
-      kind: k, name, amount: amount || 0,
-      due_day: k === 'account' || k === 'saving' ? null : clamp(parseInt(f.get('due_day'), 10) || 1, 1, 31),
-      start_month: k === 'account' || k === 'saving' ? null : String(f.get('start_month') || S.finMonth),
-      installments: k === 'account' || k === 'saving' || !(inst > 0) ? null : clamp(inst, 1, 600)
+      kind: k, name, amount: k === 'meal' && old ? round2((amount || 0) - finMealMoves(old.id)) : amount || 0, // VR/VA: o que você digita é o saldo de hoje; guardamos a base sem os lançamentos
+      due_day: noSched ? null : clamp(parseInt(f.get('due_day'), 10) || 1, 1, 31),
+      start_month: noSched ? null : String(f.get('start_month') || S.finMonth),
+      installments: noSched || !(inst > 0) ? null : clamp(inst, 1, 600)
     };
     finSave(row);
     closeOverlay();
