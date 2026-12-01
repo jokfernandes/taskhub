@@ -1156,8 +1156,11 @@
   function finGlance() {
     const now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()), cur = monthKey(now), rows = [];
     const dateOf = (mo, day) => new Date(+mo.slice(0, 4), +mo.slice(5, 7) - 1, day);
-    [cur, addMonths(cur, 1)].forEach((mo) => finEntries(mo).forEach((e) => {
-      const d = dateOf(mo, e.day), diff = Math.round((d - t0) / 864e5);
+    // Meses anteriores só entram se tiverem pagamento agendado.
+    [-6, -5, -4, -3, -2, -1, 0, 1].map((n) => addMonths(cur, n)).forEach((mo) => finEntries(mo).forEach((e) => {
+      const sch = finSched(e.pay);
+      if (mo < cur && !sch) return;
+      const d = sch ? parseYMD(sch) : dateOf(mo, e.day), diff = Math.round((d - t0) / 864e5);
       if (e.it.kind === 'receivable' || e.paid || diff < 0 || diff > 7 || !(e.amount > REC_TOL || e.unset)) return;
       rows.push({ e, d, label: diff === 0 ? 'Hoje' : diff === 1 ? 'Amanhã' : `Em ${diff} dias` });
     }));
@@ -2041,6 +2044,13 @@
       case 'fin-new': finDialog(el.dataset.value, null); break;
       case 'fin-edit': { const it = finItem(el.dataset.id); if (it) finDialog(null, it); break; }
       case 'fin-pay': finPayDialog(el.dataset.id, el.dataset.month); break;
+      case 'fin-date': finDateDialog(el.dataset.id, el.dataset.month); break;
+      case 'fin-rec-date': finRecDateDialog(el.dataset.id); break;
+      case 'fin-date-clear': {
+        const it = finItem(el.dataset.id);
+        if (it) { finSetPay(it, el.dataset.month, { paid: false, paid_at: null }); closeOverlay(); render(); toast('Data removida'); }
+        break;
+      }
       case 'fin-pay-clear': { const it = finItem(el.dataset.id); if (it) { finSetPay(it, S.finMonth, { amount: null }); render(); toast('Usando a soma dos lançamentos'); } break; }
       case 'fin-tab': S.finTab = el.dataset.value; render(); break;
       case 'fin-type': S.finF.type = el.dataset.value; render(); break;
@@ -2205,6 +2215,10 @@
       toast('Recorrência criada');
     } else if (kind === 'finance') {
       finSubmit(form);
+    } else if (kind === 'findate') {
+      finDateSubmit(form);
+    } else if (kind === 'finrecdate') {
+      finRecDateSubmit(form);
     } else if (kind === 'finrecv') {
       finRecvSubmit(form);
     } else if (kind === 'finextra') {
@@ -2278,6 +2292,12 @@
     const el = e.target;
     const ds = el.dataset || {};
     if (el.closest && el.closest('[data-form="finline"]')) { finSplitPreview(); return; }
+    // "Já paguei" não aceita data futura: volta para hoje
+    if (el.name === 'state' && el.closest('[data-form="findate"]')) {
+      const d = document.getElementById('fd-date'), today = ymd(new Date());
+      if (d && el.value === 'done' && d.value > today) d.value = today;
+      return;
+    }
     if (el.name === 'mode' && el.closest('[data-form="finrecv"]')) {
       const once = el.value === 'once', w = document.getElementById('fn-inst-wrap'), h = document.getElementById('fn-amt-hint');
       if (w) w.hidden = once;
@@ -2731,8 +2751,16 @@
     for (let k = cur; k <= m; k = addMonths(k, 1)) { const T = finTotals(finMonthList(k)); v += (T.inn - T.gotIn) - (T.out - T.paidOut); }
     return round2(v);
   }
+  // Datas do mês: paid_at guarda o dia em que paguei/recebi; sem "paid", é a data agendada.
+  const finDateOf = (p) => (p && p.paid_at ? ymd(new Date(p.paid_at)) : '');
+  const finSched = (p) => (p && !p.paid ? finDateOf(p) : '');
+  const finDayISO = (d) => new Date(`${d}T12:00:00`).toISOString();
+  const finDueYMD = (e, m) => finSched(e.pay) || `${e.overdue || m}-${String(e.day).padStart(2, '0')}`;
+  function finSchedText(d) { return d === ymd(new Date()) ? 'Agendado para hoje' : `Agendado para ${dmy(d)}`; }
   function finStatus(e) {
     if (e.paid) return 'paid';
+    const sch = finSched(e.pay);
+    if (sch) return sch < ymd(new Date()) ? 'late' : 'open';
     if (e.overdue) return 'late';
     const cur = monthKey(new Date()), today = new Date().getDate();
     return S.finMonth < cur || (S.finMonth === cur && e.day < today) ? 'late' : 'open';
@@ -2759,7 +2787,8 @@
     if (!it) return;
     const p = finPay(id, m), paid = !(p && p.paid);
     if (it.kind === 'receivable' && !paid && finRecvMonth(it, m).paid) { toast('Recebido pelos lançamentos. Remova-os no detalhe para desfazer.'); return; }
-    finSetPay(it, m, { paid, paid_at: paid ? nowISO() : null });
+    const sch = finSched(p);
+    finSetPay(it, m, { paid, paid_at: paid ? (sch && sch <= ymd(new Date()) ? finDayISO(sch) : nowISO()) : null });
     if (paid && navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
     render();
   }
@@ -2809,7 +2838,8 @@
   function finRow(e) {
     const { it } = e, k = FIN[it.kind], isIn = it.kind === 'receivable', open = isIn || it.kind === 'card';
     const st = finStatus(e), cur = monthKey(new Date()), today = new Date().getDate();
-    const status = e.paid ? (isIn ? 'Recebido' : 'Pago') : st === 'late' ? (e.overdue ? `Atrasada de ${monthLabel(e.overdue).split(" de ")[0]}` : 'Atrasado') : (S.finMonth === cur && e.day === today ? 'Vence hoje' : '');
+    const on = e.paid ? finDateOf(e.pay) : '', sch = finSched(e.pay);
+    const status = e.paid ? `${isIn ? 'Recebido' : 'Pago'}${on ? ` em ${dmy(on)}` : ''}` : sch ? `${finSchedText(sch)}${st === 'late' ? ' (atrasado)' : ''}` : st === 'late' ? (e.overdue ? `Atrasada de ${monthLabel(e.overdue).split(" de ")[0]}` : 'Atrasado') : (S.finMonth === cur && e.day === today ? 'Vence hoje' : '');
     const meta = [e.overdue ? `venceu dia ${e.day}` : `dia ${e.day}`, it.kind === 'debt' && it.installments ? `parcela ${e.n}/${it.installments}` : '', isIn && it.installments > 1 && e.n ? `parcela ${e.n}/${it.installments}` : '',
       it.kind === 'card' && e.lines.filter((x) => !x.share).length ? plural(e.lines.filter((x) => !x.share).length, 'compra', 'compras') : '',
       it.kind === 'card' && e.others.count ? (e.others.total - e.others.got > REC_TOL ? `${money(e.others.total - e.others.got)} a receber de outras pessoas` : 'outras pessoas já pagaram') : '',
@@ -2819,7 +2849,8 @@
         <span class="fin-amt ${isIn ? 'in' : ''}">${e.unset ? '<em>Informar valor</em>' : `${isIn ? '+' : ''}${money(e.amount)}`}</span>${open ? `<span class="fin-go">${icon('chev', 15)}</span>` : ''}`;
     return `<div class="fin-row ${e.paid ? 'paid' : ''}">
       <button type="button" class="fin-chk" data-action="fin-toggle" data-id="${it.id}" data-month="${e.overdue || ''}" aria-pressed="${e.paid}" aria-label="${isIn ? 'Marcar como recebido' : 'Marcar como pago'}: ${esc(it.name)}">${e.paid ? icon('check', 16) : ''}</button>
-      ${e.overdue ? (it.kind === 'card' ? `<button type="button" class="fin-main" data-action="fin-open-month" data-id="${it.id}" data-month="${e.overdue}">${inner}</button>` : `<div class="fin-main">${inner}</div>`) : open ? `<a class="fin-main" href="#/financas/item/${it.id}" aria-label="Abrir ${esc(it.name)}">${inner}</a>` : `<button type="button" class="fin-main" data-action="fin-pay" data-id="${it.id}">${inner}</button>`}</div>`;
+      ${e.overdue ? (it.kind === 'card' ? `<button type="button" class="fin-main" data-action="fin-open-month" data-id="${it.id}" data-month="${e.overdue}">${inner}</button>` : `<div class="fin-main">${inner}</div>`) : open ? `<a class="fin-main" href="#/financas/item/${it.id}" aria-label="Abrir ${esc(it.name)}">${inner}</a>` : `<button type="button" class="fin-main" data-action="fin-pay" data-id="${it.id}">${inner}</button>`}
+      <button type="button" class="icon-btn fin-date" data-action="fin-date" data-id="${it.id}" data-month="${e.overdue || ''}" aria-label="${isIn ? 'Data do recebimento' : 'Data do pagamento'}: ${esc(it.name)}" title="Alterar data ou agendar">${icon('calendar', 16)}</button></div>`;
   }
   const FIN_TYPES = [['all', 'Todos'], ['bill', 'Contas'], ['card', 'Cartões'], ['debt', 'Dívidas'], ['receivable', 'A receber']];
   function finApply(es) {
@@ -2830,7 +2861,7 @@
       const st = finStatus(e);
       return F.status === 'all' || (F.status === 'pending' ? st !== 'paid' : st === F.status);
     });
-    const by = { due: (a, b) => (a.overdue ? 0 : 1) - (b.overdue ? 0 : 1) || a.day - b.day, name: (a, b) => a.it.name.localeCompare(b.it.name), amount: (a, b) => b.amount - a.amount };
+    const by = { due: (a, b) => (a.overdue ? 0 : 1) - (b.overdue ? 0 : 1) || finDueYMD(a, S.finMonth).localeCompare(finDueYMD(b, S.finMonth)), name: (a, b) => a.it.name.localeCompare(b.it.name), amount: (a, b) => b.amount - a.amount };
     return r.sort((a, b) => (by[F.sort] || by.due)(a, b) || a.it.name.localeCompare(b.it.name));
   }
   const finFiltered = () => S.finF.q.trim() || S.finF.type !== 'all' || S.finF.status !== 'all';
@@ -2933,7 +2964,7 @@
   }
   function finRecList(list) {
     if (!list.length) return '';
-    return `<ul class="fin-recs">${list.sort((a, b) => String(a.received_on).localeCompare(String(b.received_on))).map((r) => `<li><span>Recebi em ${r.received_on ? dmy(r.received_on) : 'data não informada'}</span><b>${money(r.amount)}</b><button type="button" class="icon-btn sm" data-action="fin-rec-del" data-id="${r.id}" aria-label="Remover recebimento de ${money(r.amount)}">${icon('x', 14)}</button></li>`).join('')}</ul>`;
+    return `<ul class="fin-recs">${list.sort((a, b) => String(a.received_on).localeCompare(String(b.received_on))).map((r) => `<li><span>Recebi em ${r.received_on ? dmy(r.received_on) : 'data não informada'}</span><b>${money(r.amount)}</b><button type="button" class="icon-btn sm" data-action="fin-rec-date" data-id="${r.id}" aria-label="Alterar a data do recebimento de ${money(r.amount)}" title="Alterar data">${icon('calendar', 14)}</button><button type="button" class="icon-btn sm" data-action="fin-rec-del" data-id="${r.id}" aria-label="Remover recebimento de ${money(r.amount)}">${icon('x', 14)}</button></li>`).join('')}</ul>`;
   }
   // Uma pessoa dentro de uma compra: valor calculado, status e botão "Pagou"
   function finPersonRow(it, x, sp, m) {
@@ -2974,11 +3005,11 @@
     return `${finBack(it)}
       <div class="page-head"><div><h1>${esc(it.name)}</h1><p class="sub">Cartão · vence dia ${it.due_day || 1}</p></div>${finMonthNav()}</div>
       <div class="fin-sum" role="list">
-        ${finCard('hero', 'Fatura do mês', e && e.unset ? 'A informar' : money(total), e ? (e.paid ? 'Fatura paga' : 'Ainda não paguei') : 'Sem fatura neste mês')}
+        ${finCard('hero', 'Fatura do mês', e && e.unset ? 'A informar' : money(total), e ? (e.paid ? `Fatura paga${finDateOf(e.pay) ? ` em ${dmy(finDateOf(e.pay))}` : ''}` : finSched(e.pay) ? finSchedText(finSched(e.pay)) : 'Ainda não paguei') : 'Sem fatura neste mês')}
         ${finCard('', 'Minha parte', money(total - o.total), 'o que sai do meu bolso')}
         ${finCard('', 'Outras pessoas', money(o.total), o.count ? `recebi ${money(o.got)} · falta ${money(Math.max(0, o.total - o.got))}` : 'ninguém divide comigo')}
       </div>
-      ${e ? `<div class="fin-actions"><button type="button" class="btn ${e.paid ? '' : 'primary'} sm" data-action="fin-toggle" data-id="${it.id}" aria-pressed="${e.paid}">${e.paid ? 'Desmarcar fatura paga' : 'Marcar fatura como paga'}</button><button type="button" class="btn sm" data-action="fin-pay" data-id="${it.id}">${buy.length ? 'Ajustar valor da fatura' : 'Informar valor da fatura'}</button>${manual ? `<button type="button" class="btn sm ghost" data-action="fin-pay-clear" data-id="${it.id}">Usar a soma das compras</button>` : ''}</div>` : ''}
+      ${e ? `<div class="fin-actions"><button type="button" class="btn ${e.paid ? '' : 'primary'} sm" data-action="fin-toggle" data-id="${it.id}" aria-pressed="${e.paid}">${e.paid ? 'Desmarcar fatura paga' : 'Marcar fatura como paga'}</button><button type="button" class="btn sm" data-action="fin-date" data-id="${it.id}">${icon('calendar', 15)}${e.paid ? 'Alterar data' : finSched(e.pay) ? 'Alterar agendamento' : 'Agendar'}</button><button type="button" class="btn sm" data-action="fin-pay" data-id="${it.id}">${buy.length ? 'Ajustar valor da fatura' : 'Informar valor da fatura'}</button>${manual ? `<button type="button" class="btn sm ghost" data-action="fin-pay-clear" data-id="${it.id}">Usar a soma das compras</button>` : ''}</div>` : ''}
       ${people.length ? `<div class="section-title"><span>Quem me deve este mês</span></div><div class="fin-owe">${people.map((pp) => `<div class="fin-owe-row"><span class="fin-ico fin-av" style="--c:var(--fin-3)">${esc(String(pp.name || '?').trim().charAt(0).toUpperCase())}</span><div class="fin-person-main"><div class="fin-person-h"><b>${esc(pp.name)}</b><span class="fin-amt">${money(pp.total)}</span></div><small>${pp.rest <= REC_TOL ? 'Pagou tudo' : pp.got > REC_TOL ? `Pagou ${money(pp.got)} · falta ${money(pp.rest)}` : `Falta receber ${money(pp.rest)}`}</small>${finBar(finPct(pp.got, pp.total), `Recebido de ${pp.name}`)}</div>${pp.rest <= REC_TOL ? '<span class="fin-pill ok">Pagou</span>' : `<button type="button" class="btn sm primary" data-action="fin-person-paid" data-id="${it.id}" data-person="${esc(pp.name)}" data-month="${m}">Marcar como pago</button>`}</div>`).join('')}</div>` : ''}
       <div class="section-title"><span>Compras e parcelas</span><button type="button" class="btn primary sm" data-action="fin-line-new" data-id="${it.id}">${icon('plus', 16)}Compra</button></div>
       ${buy.length ? `<div class="fin-lines">${buy.map((x) => finLineRow(x, it, m)).join('')}</div>` : '<div class="card empty sm"><p>Sem compras neste mês. Adicione cada compra ou parcelamento (ex.: Renner R$ 100) e divida com quem paga junto: você escolhe quanto cada pessoa paga. Ou informe só o valor da fatura.</p></div>'}
@@ -2986,17 +3017,19 @@
       ${outs.length ? `<div class="section-title"><span>Fora deste mês</span></div><div class="fin-lines">${outs.map((l) => { const f = monthIdx(l.start_month) > monthIdx(m); return `<button type="button" class="fin-main fin-off" data-action="fin-line-edit" data-id="${l.id}"><span class="fin-txt"><b>${esc(isShare(l) ? `Parte de ${l.payer}` : l.name)}</b><small>${f ? `Começa em ${esc(monthLabel(l.start_month))}` : `Encerrado em ${esc(monthLabel(addMonths(l.start_month, (l.installments || 1) - 1)))}`}</small></span><span class="fin-amt">${l.note === 'sharepct' ? `${l.amount}%` : money(l.amount)}</span></button>`; }).join('')}</div>` : ''}`;
   }
   function finRecvMonthCard(it, x, cur) {
-    const rest = Math.max(0, x.amount - x.got), late = !x.paid && x.m < cur, future = x.m > cur;
-    const tag = x.paid ? 'Recebido' : x.got > 0 ? 'Recebi parte' : late ? 'Atrasado' : future ? 'A vencer' : 'Neste mês';
-    const cls = x.paid ? 'ok' : late ? 'late' : x.got > 0 ? 'part' : '';
+    const pay = finPay(it.id, x.m), sch = x.paid ? '' : finSched(pay), on = x.paid && pay && pay.paid ? finDateOf(pay) : '';
+    const rest = Math.max(0, x.amount - x.got), late = !x.paid && (sch ? sch < ymd(new Date()) : x.m < cur), future = x.m > cur;
+    const tag = x.paid ? 'Recebido' : late ? 'Atrasado' : sch ? 'Agendado' : x.got > 0 ? 'Recebi parte' : future ? 'A vencer' : 'Neste mês';
+    const cls = x.paid ? 'ok' : late ? 'late' : x.got > 0 || sch ? 'part' : '';
+    const dateBtn = x.paid && !(pay && pay.paid) ? '' : `<button type="button" class="btn sm ghost" data-action="fin-date" data-id="${it.id}" data-month="${x.m}">${icon('calendar', 15)}${x.paid ? 'Alterar data' : sch ? 'Alterar agendamento' : 'Agendar'}</button>`;
     const subs = [];
     if (x.base > 0) subs.push(`<div class="fin-sub"><span>${it.installments === 1 ? 'Valor combinado' : 'Valor do mês'}</span><b>${money(x.base)}</b><button type="button" class="icon-btn sm" data-action="fin-pay" data-id="${it.id}" data-month="${x.m}" aria-label="Alterar o valor de ${esc(monthLabel(x.m))}">${icon('edit', 14)}</button></div>`);
     x.extras.forEach((l) => subs.push(`<div class="fin-sub"><span>${l.note === 'bonus' ? 'Bônus' : 'Valor em aberto'}${l.name && l.name !== 'Bônus' && l.name !== 'Mês em aberto' ? ` · ${esc(l.name)}` : ''}</span><b>${money(l.amount)}</b><button type="button" class="icon-btn sm" data-action="fin-line-edit" data-id="${l.id}" aria-label="Editar ${esc(l.name)}">${icon('edit', 14)}</button></div>`));
     return `<div class="fin-line ${x.paid ? 'paid' : ''} ${x.m === cur ? 'now' : ''}">
-      <div class="fin-line-h"><span class="fin-txt"><b>${esc(monthLabel(x.m))}</b><small>${x.paid ? 'Recebido por completo' : `Recebi ${money(x.got)} · falta ${money(rest)}`}</small></span><span class="fin-pill ${cls}">${tag}</span><span class="fin-amt in">${money(x.amount)}</span></div>
+      <div class="fin-line-h"><span class="fin-txt"><b>${esc(monthLabel(x.m))}</b><small>${x.paid ? (on ? `Recebido em ${dmy(on)}` : 'Recebido por completo') : `Recebi ${money(x.got)} · falta ${money(rest)}${sch ? ` · ${finSchedText(sch).toLowerCase()}` : ''}`}</small></span><span class="fin-pill ${cls}">${tag}</span><span class="fin-amt in">${money(x.amount)}</span></div>
       <div class="fin-subs">${subs.join('')}</div>
       <div class="fin-line-b">${finBar(finPct(x.got, x.amount), `Recebido em ${monthLabel(x.m)}`)}
-        ${x.paid ? '' : `<div class="fin-line-s"><span></span><button type="button" class="btn sm" data-action="fin-rec-new" data-id="${it.id}" data-month="${x.m}">Recebi deste mês</button></div>`}
+        ${x.paid && !dateBtn ? '' : `<div class="fin-line-s">${dateBtn || '<span></span>'}${x.paid ? '' : `<button type="button" class="btn sm" data-action="fin-rec-new" data-id="${it.id}" data-month="${x.m}">Recebi deste mês</button>`}</div>`}
         ${finRecList(S.finRecs.filter((r) => r.item_id === it.id && !r.line_id && r.month === x.m))}</div>
     </div>`;
   }
@@ -3242,6 +3275,64 @@
       for (const x of ms) { if (left <= REC_TOL) break; const take = Math.min(left, x.amount - x.got); finAddReceipt(it.id, null, null, x.m, take, on); left -= take; }
     }
     closeOverlay(); render(); toast('Recebimento registrado');
+  }
+
+  // Data de um mês: já paguei/recebi (hoje ou antes) ou agendar
+  function finDateDialog(id, month) {
+    const it = finItem(id);
+    if (!it) return;
+    const m = month || S.finMonth, pay = finPay(id, m), isIn = it.kind === 'receivable', today = ymd(new Date());
+    if (isIn && !(pay && pay.paid) && finRecvMonth(it, m).paid) {
+      const recs = S.finRecs.filter((r) => r.item_id === id && !r.line_id && r.month === m);
+      if (recs.length === 1) { finRecDateDialog(recs[0].id); return; }
+      S.finMonth = m; location.hash = `#/financas/item/${id}`; toast('Altere a data em cada recebimento, em "Já recebidos"'); return;
+    }
+    const e = finEntries(m).find((x) => x.it.id === id), paid = !!(pay && pay.paid), cur = finDateOf(pay);
+    const due = `${m}-${String(e ? e.day : clamp(it.due_day || 1, 1, 28)).padStart(2, '0')}`;
+    const done = paid || (!cur && due <= today), val = cur || (done ? today : due);
+    blurIn(overlay);
+    overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="dialog" aria-label="Data de ${esc(it.name)}">
+      <h2>${esc(it.name)}</h2>
+      <form data-form="findate" data-id="${it.id}" data-month="${m}">
+        <div class="note" style="margin:0 0 12px">${esc(monthLabel(m))}</div>
+        <div class="field"><span class="lbl">Situação</span>
+          <div class="fin-choice" role="radiogroup" aria-label="Situação">
+            <label class="fin-opt"><input type="radio" name="state" value="done" ${done ? 'checked' : ''}><span><b>${isIn ? 'Já recebi' : 'Já paguei'}</b><small>Informe o dia certo</small></span></label>
+            <label class="fin-opt"><input type="radio" name="state" value="sched" ${done ? '' : 'checked'}><span><b>Agendar</b><small>${isIn ? 'Dia em que vou receber' : 'Dia em que vou pagar'}</small></span></label>
+          </div></div>
+        <div class="field"><label for="fd-date">Data</label><input class="input" id="fd-date" name="date" type="date" value="${val}" required></div>
+        <div class="note">Vale só para este mês.</div>
+        <div class="acts">${cur ? `<button type="button" class="btn ghost" data-action="fin-date-clear" data-id="${it.id}" data-month="${m}">${paid ? (isIn ? 'Desmarcar recebido' : 'Desmarcar pago') : 'Remover agendamento'}</button>` : '<span></span>'}
+          <div class="r"><button type="button" class="btn" data-action="close-overlay">Cancelar</button><button class="btn primary" type="submit">Salvar</button></div></div>
+      </form></div></div>`;
+    setTimeout(() => { const i = document.getElementById('fd-date'); if (i) i.focus(); }, 30);
+  }
+  function finDateSubmit(form) {
+    const f = new FormData(form), it = finItem(form.dataset.id), d = String(f.get('date') || ''), paid = f.get('state') === 'done';
+    if (!it || !d) return;
+    if (paid && d > ymd(new Date())) { toast('Essa data ainda não chegou. Escolha "Agendar"', 'error'); return; }
+    finSetPay(it, form.dataset.month, { paid, paid_at: finDayISO(d) });
+    closeOverlay(); render(); toast(paid ? 'Data salva' : `${finSchedText(d)}`);
+  }
+  function finRecDateDialog(recId) {
+    const r = S.finRecs.find((x) => x.id === recId), it = r && finItem(r.item_id);
+    if (!it) return;
+    blurIn(overlay);
+    overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="dialog" aria-label="Data do recebimento">
+      <h2>Data do recebimento</h2>
+      <form data-form="finrecdate" data-id="${r.id}">
+        <div class="note" style="margin:0 0 12px">${esc(r.person ? `${r.person} · ${it.name}` : it.name)} · ${money(r.amount)}</div>
+        <div class="field"><label for="frd-date">Em que dia recebi</label><input class="input" id="frd-date" name="received_on" type="date" value="${esc(r.received_on || ymd(new Date()))}" max="${ymd(new Date())}" required></div>
+        <div class="acts"><span></span><div class="r"><button type="button" class="btn" data-action="close-overlay">Cancelar</button><button class="btn primary" type="submit">Salvar</button></div></div>
+      </form></div></div>`;
+    setTimeout(() => { const i = document.getElementById('frd-date'); if (i) i.focus(); }, 30);
+  }
+  function finRecDateSubmit(form) {
+    const r = S.finRecs.find((x) => x.id === form.dataset.id), on = String(new FormData(form).get('received_on') || '');
+    if (!r || !on) return;
+    r.received_on = on;
+    persist('finance_receipts', r);
+    closeOverlay(); render(); toast('Data salva');
   }
 
   function finKindSheet() {
