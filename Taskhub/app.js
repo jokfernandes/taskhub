@@ -135,7 +135,7 @@
   const S = {
     projects: [], tasks: [], activity: [], milestones: [], water: [], finItems: [], finPays: [], finLines: [], finRecs: [], finMeal: [], finTab: 'month', finF: { q: '', type: 'all', status: 'all', sort: 'due' }, finMonth: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })(), user: null, loading: true, loadError: false,
     hideValues: (() => { try { return localStorage.getItem('taskhub:hidevalues') === '1'; } catch (e) { return false; } })(),
-    heatDay: null, justDone: null, waterEdit: false, heatFull: false, filtersOpen: false, boardTab: 'todo',
+    heatDay: null, justDone: null, waterEdit: false, filtersOpen: false, boardTab: 'todo',
     sort: (() => { try { const v = localStorage.getItem('taskhub:sort'); return SORTS[v] ? v : 'priority'; } catch (e) { return 'priority'; } })(),
     route: { view: 'home' },
     filters: { q: '', priority: 'all' },
@@ -871,9 +871,11 @@
   }
 
   /* ---------- HTML: mapa de contribuições ---------- */
-  function heatmap() {
-    const small = !!(window.matchMedia && matchMedia('(max-width: 860px)').matches);
-    const WEEKS = small && !S.heatFull ? 13 : 40;
+  function heatSub(total, weeks) {
+    const per = weeks >= 9 ? `${Math.round(weeks / 4.35)} meses` : `${weeks} semanas`;
+    return `${plural(total, 'tarefa concluída', 'tarefas concluídas')} nos últimos ${per}`;
+  }
+  function heatmap(WEEKS = 26) {
     const counts = {};
     for (const t of realTasks()) {
       if (t.status === 'done' && t.completed_at) {
@@ -902,12 +904,37 @@
       }
     }
     if (months[1] && months[0]) months[0] = '';
-    return { total, small, weeks: WEEKS, html: `<div class="heat-wrap"><div class="heat-inner">
+    return { total, weeks: WEEKS, inner: `<div class="heat-inner">
       <div class="heat-months">${months.map((m) => `<span>${m}</span>`).join('')}</div>
       <div class="heat-days"><span></span><span>seg</span><span></span><span>qua</span><span></span><span>sex</span><span></span></div>
       <div class="heat" role="img" aria-label="Tarefas concluídas por dia">${cells}</div>
-    </div></div>
-    <div class="heat-legend">menos ${[0, 1, 2, 3, 4].map((l) => `<i class="cell" data-l="${l}"></i>`).join('')} mais</div>` };
+    </div>`, legend: `<div class="heat-legend">menos ${[0, 1, 2, 3, 4].map((l) => `<i class="cell" data-l="${l}"></i>`).join('')} mais</div>` };
+  }
+  let heatRO = null;
+  // Ajusta o mapa à largura do bloco: menos semanas quando estreito, sem rolagem
+  function fitHeat() {
+    if (heatRO) { heatRO.disconnect(); heatRO = null; }
+    const wraps = document.querySelectorAll('.heat-wrap');
+    if (!wraps.length) return;
+    const fit = (w) => {
+      const avail = w.clientWidth - 4, gap = 3, label = 36;
+      if (avail <= 0) return;
+      const minCell = 14;
+      const n = clamp(Math.floor((avail - label + gap) / (minCell + gap)), 4, 53);
+      const cell = Math.min(18, Math.floor((avail - label - (n - 1) * gap) / n));
+      if (+w.dataset.weeks !== n) {
+        const h = heatmap(n);
+        w.innerHTML = h.inner; w.dataset.weeks = n;
+        const sub = w.closest('.card') && w.closest('.card').querySelector('.heat-sub');
+        if (sub) sub.textContent = heatSub(h.total, n);
+      }
+      w.style.setProperty('--cell', Math.max(minCell - 1, cell) + 'px');
+    };
+    wraps.forEach(fit);
+    if (window.ResizeObserver) {
+      heatRO = new ResizeObserver(() => wraps.forEach(fit));
+      wraps.forEach((w) => heatRO.observe(w));
+    }
   }
   function streak() {
     const days = new Set(realTasks().filter((t) => t.status === 'done' && t.completed_at).map((t) => ymd(new Date(t.completed_at))));
@@ -1325,7 +1352,7 @@
         <div class="stat"><b>${st}</b><span>${st === 0 ? 'Conclua uma tarefa para começar a sequência' : st === 1 ? 'dia seguido' : 'dias seguidos'}</span></div>
       </div>`,
       water: () => waterCard(),
-      heat: () => `<section class="card"><h2>Contribuições <small>${plural(hm.total, 'tarefa concluída', 'tarefas concluídas')} nos últimos ${hm.weeks === 13 ? '3' : '9'} meses</small></h2>${hm.html}${hm.small ? `<button type="button" class="link-btn heat-more" data-action="heat-more">${S.heatFull ? 'Ver menos' : 'Ver mais meses'}</button>` : ''}${heatDayList()}</section>`,
+      heat: () => `<section class="card"><h2>Contribuições <small class="heat-sub">${heatSub(hm.total, hm.weeks)}</small></h2><div class="heat-wrap" data-weeks="${hm.weeks}">${hm.inner}</div>${hm.legend}${heatDayList()}</section>`,
       deadlines: () => `<section class="card"><h2>Próximos prazos</h2>
           ${deadlines.length
             ? `<div class="dl">${deadlines.map((t) => { const d = dueInfo(t); const p = getProject(t.project_id); return `<div class="dl-item" data-action="open-task" data-id="${t.id}">${prioTag(t.priority)}<span class="t-title"><button type="button" class="t-link" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></span><span class="due ${d.overdue ? 'overdue' : ''}">${icon('calendar', 13)}${d.label}</span><span class="emoji" title="${esc(p ? p.name : '')}">${esc(p ? p.emoji : '')}</span></div>`; }).join('')}</div>`
@@ -1639,8 +1666,7 @@
       <div class="view">${view}</div></main>${tabbar()}${fabBtn()}</div>`;
 
     updFab();
-    const hw = document.querySelector('.heat-wrap');
-    if (hw) hw.scrollLeft = hw.scrollWidth; // mostra o período mais recente no celular
+    fitHeat();
     if (keep) {
       const el = document.getElementById(keep.id);
       if (el) { el.focus(); el.value = keep.v; try { el.setSelectionRange(keep.s, keep.e); } catch (e) {} }
@@ -2303,7 +2329,6 @@
         break;
       }
       case 'water-edit': S.waterEdit = !S.waterEdit; render(); break;
-      case 'heat-more': S.heatFull = !S.heatFull; render(); break;
       case 'toggle-filters': { S.filtersOpen = !S.filtersOpen; const tl = document.querySelector('.tools'); if (tl) tl.classList.toggle('open', S.filtersOpen); el.setAttribute('aria-expanded', String(S.filtersOpen)); break; }
       case 'board-tab': S.boardTab = el.dataset.value; renderTasksArea(); break;
       case 'new-task-sheet': newTaskSheet(); break;

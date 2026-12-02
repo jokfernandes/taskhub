@@ -184,8 +184,8 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -0.022em; }
 .progress-row .progress { max-width: 320px; }
 
 /* ---------- Heatmap ---------- */
-.heat-wrap { overflow-x: auto; padding-bottom: 6px; }
-.heat-inner { --cell: 14px; --gap: 3px; display: inline-grid; grid-template-columns: 28px auto; column-gap: 8px; row-gap: 6px; }
+.heat-wrap { --cell: 14px; overflow: hidden; padding: 2px; }
+.heat-inner { --gap: 3px; display: inline-grid; grid-template-columns: 28px auto; column-gap: 8px; row-gap: 6px; }
 .heat-months { grid-column: 2; display: flex; gap: var(--gap); height: 14px; font-size: 11.5px; color: var(--text-3); }
 .heat-months span { width: var(--cell); white-space: nowrap; overflow: visible; }
 .heat-days { display: grid; grid-template-rows: repeat(7, var(--cell)); gap: var(--gap); font-size: 11px; color: var(--text-3); line-height: var(--cell); }
@@ -681,7 +681,6 @@ html, body { overflow-x: clip; }
   .card-t { padding: 12px; }
   .board { margin: 0 -16px; padding: 0 16px 8px; scroll-padding-left: 16px; }
   .tl-body .what { overflow-wrap: anywhere; }
-  .heat-inner { --cell: 13px; }
 
   /* Pomodoro */
   .pomo-main { padding: 22px 16px; }
@@ -702,7 +701,6 @@ html, body { overflow-x: clip; }
 .fab, .filter-btn, .board-tabs { display: none; }
 .fdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-text); margin-left: 2px; }
 .water-big { min-height: 44px; }
-.heat-more { display: block; margin: 10px auto 0; }
 .tl-day { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 :root[data-theme="light"] .card .tl-day { background: var(--elev); }
 .drawer .tl-day { background: var(--bg); top: 0; }
