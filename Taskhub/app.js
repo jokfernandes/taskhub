@@ -93,6 +93,7 @@
     up: '<path d="m6 15 6-6 6 6"/>',
     down: '<path d="m6 9 6 6 6-6"/>',
     utensils: '<path d="M7 3v7M5 3v5a2 2 0 0 0 4 0V3M7 10v11M17 3c-2 1.5-3 4-3 7 0 1.6 1 2.5 3 2.5V21"/>',
+    grip: '<g fill="currentColor" stroke="none"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></g>',
     updown: '<path d="M8 20V5M8 5 4.5 8.5M8 5l3.5 3.5M16 4v15M16 19l-3.5-3.5M16 19l3.5-3.5"/>'
   };
   const icon = (n, s = 18) =>
@@ -1171,13 +1172,31 @@
     const row = (p, sibs, i, child) => {
       const grp = isGroup(p);
       const folded = grp && !reorderMode && foldSet.has(p.id) && !(v === 'project' && kidsOf(p).some((k) => k.id === S.route.id));
-      return `<div class="nav-row ${child ? 'child' : ''}" ${drag ? `draggable="true" data-pdrag="${p.id}"` : ''}>
-        <a class="nav-item ${v === 'project' && S.route.id === p.id ? 'active' : ''}" href="#/p/${p.id}"${act}><span class="emoji">${esc(p.emoji)}</span>${pdot(p)}<span class="grow">${esc(p.name)}</span>${reorderMode ? '' : `<span class="count">${cnt(p)}</span>`}</a>
+      return `<div class="nav-row ${child ? 'child' : ''}" data-pid="${p.id}" ${drag ? `draggable="true" data-pdrag="${p.id}"` : ''}>
+        ${reorderMode ? `<span class="nav-grip" aria-hidden="true">${icon('grip', 16)}</span>` : ''}<a class="nav-item ${v === 'project' && S.route.id === p.id ? 'active' : ''}" href="#/p/${p.id}" title="${esc(p.name)}"${act}><span class="emoji">${esc(p.emoji)}</span>${pdot(p)}<span class="grow">${esc(p.name)}</span>${reorderMode ? '' : `<span class="count">${cnt(p)}</span>`}</a>
         ${reorderMode ? mv(p, sibs, i) : grp ? `<button type="button" class="icon-btn sm nav-fold ${folded ? '' : 'open'}" data-action="proj-fold" data-id="${p.id}" aria-expanded="${!folded}" aria-label="${folded ? 'Expandir' : 'Recolher'} ${esc(p.name)}">${icon('chev', 15)}</button>` : ''}
       </div>${grp && !folded ? kidsOf(p).map((k, j, arr) => row(k, arr, j, true)).join('') : ''}`;
     };
     const top = topLive();
     return top.length ? top.map((p, i) => row(p, top, i, false)).join('') : `<div class="nav-empty">${S.projects.length ? 'Nenhum projeto ativo.' : 'Nenhum projeto ainda.'}</div>`;
+  }
+  const projSection = () => `<div class="nav-title"><span>Projetos</span><span class="nt-acts">${topLive().length > 1 ? `<button type="button" class="icon-btn sm ${reorderMode ? 'on' : ''}" data-action="reorder-toggle" aria-pressed="${reorderMode}" aria-label="${reorderMode ? 'Concluir ordem dos projetos' : 'Ordenar projetos'}" title="${reorderMode ? 'Concluir ordem' : 'Ordenar projetos'}">${icon(reorderMode ? 'check' : 'updown', 16)}</button>` : ''}<button class="icon-btn sm" data-action="new-project" aria-label="Novo projeto">${icon('plus', 16)}</button></span></div>
+        ${projNav(false)}`;
+  // Atualiza só o que depende da ordem, sem refazer a tela (evita piscar e perder a rolagem do menu)
+  function refreshProjectViews() {
+    const sec = document.getElementById('proj-sec');
+    if (sec) sec.innerHTML = projSection();
+    const hp = document.querySelector('.proj-grid.home-proj');
+    if (hp) hp.innerHTML = topLive().map(projCard).join('');
+    const rp = S.route.view === 'project' ? getProject(S.route.id) : null;
+    const gg = rp && isGroup(rp) ? document.querySelector('.view .proj-grid') : null;
+    if (gg) gg.innerHTML = kidsOf(rp).map(projCard).join('');
+  }
+  function announce(msg) {
+    let r = document.getElementById('sr-live');
+    if (!r) { r = document.createElement('div'); r.id = 'sr-live'; r.className = 'sr-only'; r.setAttribute('role', 'status'); r.setAttribute('aria-live', 'polite'); document.body.appendChild(r); }
+    r.textContent = '';
+    setTimeout(() => { r.textContent = msg; }, 30);
   }
   function sidebar() {
     const openCount = (id) => realTasks().filter((t) => t.project_id === id && t.status !== 'done').length;
@@ -1193,8 +1212,7 @@
         <a class="nav-item ${v === 'pomodoro' ? 'active' : ''}" href="#/pomodoro"><span class="nav-ico">${icon('timer')}</span><span class="grow">Pomodoro</span>${PM.running ? '<span class="count" aria-label="em andamento">●</span>' : ''}</a>
         <a class="nav-item ${v === 'finance' ? 'active' : ''}" href="#/financas"><span class="nav-ico">${icon('wallet')}</span><span class="grow">Finanças</span></a>
         <a class="nav-item ${v === 'review' ? 'active' : ''}" href="#/revisao"><span class="nav-ico">${icon('listcheck')}</span><span class="grow">Revisão semanal</span></a>
-        <div class="nav-title"><span>Projetos</span><span class="nt-acts">${topLive().length > 1 ? `<button type="button" class="icon-btn sm ${reorderMode ? 'on' : ''}" data-action="reorder-toggle" aria-pressed="${reorderMode}" aria-label="${reorderMode ? 'Concluir ordem dos projetos' : 'Ordenar projetos'}" title="${reorderMode ? 'Concluir ordem' : 'Ordenar projetos'}">${icon(reorderMode ? 'check' : 'updown', 16)}</button>` : ''}<button class="icon-btn sm" data-action="new-project" aria-label="Novo projeto">${icon('plus', 16)}</button></span></div>
-        ${projNav(false)}
+        <div class="proj-sec" id="proj-sec">${projSection()}</div>
         ${archivedNav()}
       </nav>
       <div class="side-foot">
@@ -1248,36 +1266,24 @@
       ${rows.length > shown.length ? `<a class="glance-more" href="#/financas">Mais ${rows.length - shown.length}</a>` : ''}
     </section>`;
   }
-  // Blocos que podem ser ocultados na visão geral (preferência salva neste aparelho)
-  // [chave, nome, largura padrão]. Ordem, visibilidade e largura ficam salvas neste aparelho.
-  const HOME_BLOCKS = [['today', 'Hoje', 'full'], ['projects', 'Projetos', 'full'], ['fin', 'Finanças', 'full'], ['stats', 'Números', 'full'], ['water', 'Água', 'full'], ['heat', 'Contribuições', 'full'], ['deadlines', 'Próximos prazos', 'half'], ['activity', 'Atividade recente', 'half']];
+  // Visão geral em grade de 12 colunas, editada na própria tela. Tudo salvo neste aparelho.
+  // [chave, nome, colunas padrão]
+  const HOME_BLOCKS = [['today', 'Hoje', 12], ['projects', 'Projetos', 12], ['fin', 'Finanças', 12], ['stats', 'Números', 12], ['water', 'Água', 12], ['heat', 'Contribuições', 12], ['deadlines', 'Próximos prazos', 6], ['activity', 'Atividade recente', 6]];
+  const SPAN_MIN = 3, SPAN_MAX = 12;
   const homeCfg = () => { try { const v = JSON.parse(localStorage.getItem('taskhub:homecfg') || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
   const saveHomeCfg = (v) => { try { localStorage.setItem('taskhub:homecfg', JSON.stringify(v)); } catch (e) {} };
   const homeOrder = () => { const o = (homeCfg().order || []).filter((k) => HOME_BLOCKS.some((b) => b[0] === k)); return [...o, ...HOME_BLOCKS.map((b) => b[0]).filter((k) => !o.includes(k))]; };
-  const homeSize = (k) => { const z = (homeCfg().size || {})[k]; return z === 'half' || z === 'full' ? z : HOME_BLOCKS.find((b) => b[0] === k)[2]; };
-  function focusHome(act, k, dir) {
-    const q = (d) => overlay.querySelector(`[data-action="${act}"][data-value="${k}"]${d ? `[data-dir="${d}"]` : ''}`);
-    let b = q(dir);
-    if (b && b.disabled) b = q(String(-Number(dir)));
-    if (b && !b.disabled) b.focus();
-  }
+  const homeSpan = (k) => {
+    const c = homeCfg(), n = Number((c.span || {})[k]);
+    if (n >= SPAN_MIN && n <= SPAN_MAX) return Math.round(n);
+    const z = (c.size || {})[k]; // formato da v27
+    if (z === 'half') return 6;
+    if (z === 'full') return 12;
+    return HOME_BLOCKS.find((b) => b[0] === k)[2];
+  };
+  const homeHeight = (k) => { const n = Number((homeCfg().height || {})[k]); return n > 0 ? Math.round(n) : 0; };
   const homeHidden = () => { try { const v = JSON.parse(localStorage.getItem('taskhub:home') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
   const saveHomeHidden = (v) => { try { localStorage.setItem('taskhub:home', JSON.stringify(v)); } catch (e) {} };
-  function homePrefsDialog() {
-    const off = homeHidden(), order = homeOrder();
-    blurIn(overlay);
-    overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="dialog" aria-label="Personalizar visão geral">
-      <h2>Personalizar visão geral</h2>
-      <ul class="home-edit">${order.map((k, i) => { const b = HOME_BLOCKS.find((x) => x[0] === k), full = homeSize(k) === 'full'; return `<li class="${off.includes(k) ? 'off' : ''}">
-        <input type="checkbox" data-home="${k}" ${off.includes(k) ? '' : 'checked'} aria-label="Mostrar ${b[1]}">
-        <span class="he-name">${b[1]}</span>
-        <button type="button" class="chip-btn" data-action="home-size" data-value="${k}" aria-label="Largura de ${b[1]}: ${full ? 'inteira' : 'metade'}. Trocar">${full ? 'Inteira' : 'Metade'}</button>
-        <button type="button" class="icon-btn sm" data-action="home-move" data-value="${k}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${b[1]}">${icon('up', 16)}</button>
-        <button type="button" class="icon-btn sm" data-action="home-move" data-value="${k}" data-dir="1" ${i === order.length - 1 ? 'disabled' : ''} aria-label="Descer ${b[1]}">${icon('down', 16)}</button></li>`; }).join('')}</ul>
-      <div class="note">Suba e desça os blocos, desmarque o que não quer ver e deixe dois blocos seguidos como “Metade” para ficarem lado a lado (só em tela larga). Vale só neste aparelho.</div>
-      <div class="acts"><button type="button" class="btn ghost" data-action="home-reset">Restaurar padrão</button><div class="r"><button type="button" class="btn primary" data-action="close-overlay">Pronto</button></div></div>
-    </div></div>`;
-  }
   function homeView() {
     if (!S.projects.length) {
       return `<div class="empty">
@@ -1327,11 +1333,29 @@
         </section>`,
       activity: () => `<section class="card"><h2>Atividade recente</h2>${timeline(S.activity.filter((a) => !isArchived(getProject(a.project_id))).slice(0, 8), { showProject: true })}</section>`
     };
+    const edit = !!S.homeEdit, names = Object.fromEntries(HOME_BLOCKS.map((x) => [x[0], x[1]])), order = homeOrder();
+    const cell = (k, i) => {
+      const hidden = off.includes(k), body = hidden ? '' : blocks[k](), sp = homeSpan(k);
+      const st = `style="--span:${sp};--h:${homeHeight(k)}px" data-span="${sp}"`;
+      if (!edit) return body ? `<div class="hb" data-k="${k}" ${st}>${body}</div>` : '';
+      const nm = names[k], ghost = hidden ? 'Escondido. Use o olho para mostrar.' : !body ? 'Sem conteúdo agora. Ele aparece aqui quando houver.' : '';
+      return `<div class="hb editing ${hidden ? 'off' : ''}" data-k="${k}" ${st}>
+        <div class="hb-bar">
+          <button type="button" class="hb-grip" data-hb-grip aria-label="${nm}: mover e redimensionar" aria-describedby="hb-help" title="Arraste para mover">${icon('grip', 18)}</button>
+          <span class="hb-name">${nm}</span><span class="hb-dim" aria-hidden="true"></span>
+          <button type="button" class="icon-btn" data-action="home-nudge" data-value="${k}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${nm}" title="Subir">${icon('up', 18)}</button>
+          <button type="button" class="icon-btn" data-action="home-nudge" data-value="${k}" data-dir="1" ${i === order.length - 1 ? 'disabled' : ''} aria-label="Descer ${nm}" title="Descer">${icon('down', 18)}</button>
+          <button type="button" class="icon-btn" data-action="home-hide" data-value="${k}" aria-pressed="${hidden}" aria-label="${hidden ? 'Mostrar' : 'Esconder'} ${nm}" title="${hidden ? 'Mostrar' : 'Esconder'}">${icon(hidden ? 'eyeOff' : 'eye', 18)}</button>
+        </div>
+        <div class="hb-body" ${ghost ? '' : 'inert'}>${ghost ? `<p class="hb-ghost">${ghost}</p>` : body}</div>
+        <span class="hb-rz hb-rz-x" data-hb-rz="x" aria-hidden="true"></span><span class="hb-rz hb-rz-y" data-hb-rz="y" aria-hidden="true"></span>
+      </div>`;
+    };
     return `
       <div class="page-head"><div><h1>${greet}</h1><p class="sub">${date}</p></div>
-        <div class="ph-acts"><button type="button" class="icon-btn" data-action="home-prefs" aria-label="Personalizar visão geral" title="Personalizar visão geral">${icon('sliders', 18)}</button>
+        <div class="ph-acts"><button type="button" class="btn ${edit ? 'primary' : ''}" data-action="home-edit" aria-pressed="${edit}" aria-label="${edit ? 'Concluir edição da visão geral' : 'Editar visão geral'}">${icon(edit ? 'check' : 'sliders', 16)}<span class="btn-lbl">${edit ? 'Concluir' : 'Editar'}</span></button>
           <button class="btn primary" data-action="focus-quick">${icon('plus', 16)}Nova tarefa</button></div></div>
-      <div class="home-blocks">${homeOrder().filter((k) => !off.includes(k)).map((k) => { const h = blocks[k](); return h ? `<div class="hb ${homeSize(k)}">${h}</div>` : ''; }).join('')}</div>`;
+      <div class="home-blocks ${edit ? 'is-editing' : ''}" id="home-blocks">${edit ? `<div class="home-edit-bar" role="region" aria-label="Edição da visão geral"><p id="hb-help"><span class="hb-help-long">Arraste pela alça para mover e puxe a borda direita ou de baixo para mudar o tamanho. Pelo teclado, na alça: setas movem e Shift com setas redimensiona.</span><span class="hb-help-short">Arraste pela alça ou use as setas e o olho.</span></p><div class="r"><button type="button" class="btn ghost" data-action="home-reset">Restaurar padrão</button><button type="button" class="btn primary" data-action="home-edit">Concluir</button></div></div>` : ''}${order.map(cell).join('')}</div>`;
   }
   function projCard(p) {
     const grp = isGroup(p), kids = grp ? kidsOf(p) : [];
@@ -2030,36 +2054,39 @@
         break;
       }
       case 'project-menu': projectSheet(id); break;
-      case 'home-prefs': homePrefsDialog(); break;
-      case 'home-move': {
-        const k = el.dataset.value, o = homeOrder(), i = o.indexOf(k), j = i + Number(el.dataset.dir);
-        if (i < 0 || j < 0 || j >= o.length) break;
-        [o[i], o[j]] = [o[j], o[i]];
-        saveHomeCfg({ ...homeCfg(), order: o });
-        render(); homePrefsDialog(); focusHome('home-move', k, el.dataset.dir);
+      case 'home-edit': S.homeEdit = !S.homeEdit; render(); { const t = document.querySelector('.ph-acts [data-action="home-edit"]'); if (t) t.focus(); } break;
+      case 'home-nudge': {
+        const k = el.dataset.value, dir = Number(el.dataset.dir);
+        if (hbMove(k, dir)) {
+          const q = (d) => document.querySelector(`[data-action="home-nudge"][data-value="${k}"][data-dir="${d}"]`);
+          const b2 = q(dir) && !q(dir).disabled ? q(dir) : q(-dir);
+          if (b2) b2.focus();
+        }
         break;
       }
-      case 'home-size': {
-        const k = el.dataset.value;
-        saveHomeCfg({ ...homeCfg(), size: { ...(homeCfg().size || {}), [k]: homeSize(k) === 'full' ? 'half' : 'full' } });
-        render(); homePrefsDialog(); focusHome('home-size', k, '');
+      case 'home-hide': {
+        const k = el.dataset.value, off = homeHidden();
+        saveHomeHidden(off.includes(k) ? off.filter((x) => x !== k) : [...off, k]);
+        render();
+        { const t = document.querySelector(`[data-action="home-hide"][data-value="${k}"]`); if (t) t.focus(); }
         break;
       }
       case 'home-reset':
         try { localStorage.removeItem('taskhub:homecfg'); localStorage.removeItem('taskhub:home'); } catch (e) {}
-        render(); homePrefsDialog();
+        render();
+        announce('Visão geral restaurada ao padrão');
         break;
-      case 'reorder-toggle': reorderMode = !reorderMode; render(); if (el.closest('.sheet')) refreshSheet(); break;
+      case 'reorder-toggle': reorderMode = !reorderMode; refreshProjectViews(); if (el.closest('.sheet')) refreshSheet(); announce(reorderMode ? 'Ordenando projetos' : 'Ordem dos projetos salva'); break;
       case 'proj-move': {
         const dir = Number(el.dataset.dir), inSheet = !!el.closest('.sheet');
         moveProject(id, dir);
-        render(); if (inSheet) refreshSheet();
+        refreshProjectViews(); if (inSheet) refreshSheet();
         const q = (d) => document.querySelector(`[data-action="proj-move"][data-id="${id}"][data-dir="${d}"]`);
         const b = q(dir) && !q(dir).disabled ? q(dir) : q(-dir);
         if (b && !b.disabled) b.focus();
         break;
       }
-      case 'proj-fold': { if (foldSet.has(id)) foldSet.delete(id); else foldSet.add(id); saveFold(); render(); if (el.closest('.sheet')) refreshSheet(); break; }
+      case 'proj-fold': { if (foldSet.has(id)) foldSet.delete(id); else foldSet.add(id); saveFold(); refreshProjectViews(); if (el.closest('.sheet')) refreshSheet(); break; }
       case 'search': searchDialog(); break;
       case 'search-open': openFound(el.dataset.kind, id, el.dataset.line); break;
       case 'd-menu': {
@@ -2488,7 +2515,6 @@
     if (ds.fin === 'status' || ds.fin === 'sort') { S.finF[ds.fin] = el.value; render(); return; }
     if (el.id === 'accent-custom') { appearanceDialog(); return; }
     if (el.id === 'pj-kind') { const g = el.value === 'group', w = document.getElementById('pj-parent-wrap'), sl = document.getElementById('pj-parent'); if (w) w.hidden = g; if (sl) sl.disabled = g; return; }
-    if (ds.home) { const off = homeHidden().filter((k) => k !== ds.home); saveHomeHidden(el.checked ? off : [...off, ds.home]); render(); return; }
     if (el.id === 'water-goal') { waterSet({ goal: clamp(parseInt(el.value, 10) || waterGoal(), 1, 30) }); render(); return; }
     if (el.id === 'sheet-due') {
       const tt = getTask(el.closest('.sheet').dataset.task);
@@ -2702,9 +2728,191 @@
     const z = pdropZone(e, r, getProject(id));
     pdropClear();
     dropProject(id, r.dataset.pdrag, z);
-    render();
+    refreshProjectViews();
   });
   document.addEventListener('dragend', () => { pdragId = null; pdropClear(); });
+
+  /* ---------- visão geral: mover e redimensionar blocos direto na tela ---------- */
+  const hbBox = () => document.getElementById('home-blocks');
+  const hbEls = () => [...document.querySelectorAll('#home-blocks > .hb')];
+  const hbName = (el) => { const n = el.querySelector('.hb-name'); return n ? n.textContent : ''; };
+  function hbDim(el) {
+    const d = el.querySelector('.hb-dim');
+    if (d) d.textContent = `${el.dataset.span}/12${parseInt(el.style.getPropertyValue('--h'), 10) > 0 ? ` · ${parseInt(el.style.getPropertyValue('--h'), 10)}px` : ''}`;
+  }
+  function hbSave() {
+    const cfg = homeCfg(), span = {}, height = {};
+    hbEls().forEach((e) => {
+      span[e.dataset.k] = Number(e.dataset.span);
+      const h = parseInt(e.style.getPropertyValue('--h'), 10) || 0;
+      if (h > 0) height[e.dataset.k] = h;
+    });
+    delete cfg.size;
+    saveHomeCfg({ ...cfg, order: hbEls().map((e) => e.dataset.k), span, height });
+  }
+  function hbButtons() {
+    const els = hbEls();
+    els.forEach((e, i) => {
+      const u = e.querySelector('[data-action="home-nudge"][data-dir="-1"]'), d = e.querySelector('[data-action="home-nudge"][data-dir="1"]');
+      if (u) u.disabled = i === 0;
+      if (d) d.disabled = i === els.length - 1;
+    });
+  }
+  // FLIP: os outros blocos deslizam para o novo lugar em vez de pular
+  function hbFlip(mutate) {
+    const first = new Map(hbEls().map((e) => [e, e.getBoundingClientRect()]));
+    mutate();
+    if (reduceMotion()) return;
+    hbEls().forEach((e) => {
+      const a = first.get(e), b = e.getBoundingClientRect();
+      if (!a || e.classList.contains('dragging')) return;
+      const dx = a.left - b.left, dy = a.top - b.top;
+      if (!dx && !dy) return;
+      e.style.transition = 'none';
+      e.style.transform = `translate(${dx}px, ${dy}px)`;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        e.style.transition = 'transform .18s cubic-bezier(.2, .8, .2, 1)';
+        e.style.transform = '';
+        setTimeout(() => { e.style.transition = ''; }, 220);
+      }));
+    });
+  }
+  function hbMove(k, dir) {
+    const els = hbEls(), el = els.find((e) => e.dataset.k === k), i = els.indexOf(el), j = i + dir;
+    if (!el || j < 0 || j >= els.length) return false;
+    hbFlip(() => { if (dir < 0) els[j].before(el); else els[j].after(el); });
+    hbSave(); hbButtons();
+    announce(`${hbName(el)}, posição ${j + 1} de ${els.length}`);
+    return true;
+  }
+  const hbSetSpan = (el, n) => { n = Math.max(SPAN_MIN, Math.min(SPAN_MAX, Math.round(n))); el.style.setProperty('--span', n); el.dataset.span = n; hbDim(el); return n; };
+  const hbSetH = (el, px) => { px = px > 0 ? Math.round(px / 10) * 10 : 0; el.style.setProperty('--h', `${px}px`); hbDim(el); return px; };
+  let hbDrag = null;
+  function hbStop(cancel) {
+    const d = hbDrag;
+    if (!d) return;
+    hbDrag = null;
+    cancelAnimationFrame(d.raf);
+    window.removeEventListener('pointermove', hbOnMove);
+    window.removeEventListener('pointerup', hbOnUp);
+    window.removeEventListener('pointercancel', hbOnUp);
+    document.body.classList.remove('hb-dragging');
+    d.el.classList.remove('dragging', 'resizing');
+    if (d.chip) d.chip.remove();
+    if (cancel && d.type === 'move') {
+      const box = hbBox(), map = new Map(hbEls().map((e) => [e.dataset.k, e]));
+      d.startOrder.forEach((k) => { if (map.get(k)) box.appendChild(map.get(k)); });
+    }
+    if (cancel && d.type === 'x') hbSetSpan(d.el, d.startSpan);
+    if (cancel && d.type === 'y') hbSetH(d.el, d.startH);
+    hbSave(); hbButtons();
+    if (d.type === 'move') announce(`${hbName(d.el)}, posição ${hbEls().indexOf(d.el) + 1} de ${hbEls().length}`);
+  }
+  function hbOnUp() { hbStop(false); }
+  function hbOnMove(e) {
+    const d = hbDrag;
+    if (!d || e.pointerId !== d.pid) return;
+    d.x = e.clientX; d.y = e.clientY;
+    if (d.type === 'move') {
+      d.chip.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 14}px)`;
+      if (performance.now() < d.cool) return;
+      const t = document.elementsFromPoint(e.clientX, e.clientY).map((n) => n.closest && n.closest('#home-blocks > .hb')).find((h) => h && h !== d.el);
+      if (!t) return;
+      const r = t.getBoundingClientRect(), dx = (e.clientX - (r.left + r.width / 2)) / r.width, dy = (e.clientY - (r.top + r.height / 2)) / r.height;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 0.12) return;
+      const before = Math.abs(dx) > Math.abs(dy) ? dx < 0 : dy < 0;
+      if (before ? t.previousElementSibling === d.el : t.nextElementSibling === d.el) return;
+      hbFlip(() => { if (before) t.before(d.el); else t.after(d.el); });
+      d.cool = performance.now() + 160;
+    } else if (d.type === 'x') {
+      const left = d.el.getBoundingClientRect().left;
+      hbSetSpan(d.el, (e.clientX - left + d.gap) / (d.col + d.gap));
+    } else {
+      const px = e.clientY - d.el.getBoundingClientRect().top;
+      hbSetH(d.el, px <= d.nat + 6 ? 0 : px);
+    }
+  }
+  function hbScrollLoop() {
+    const d = hbDrag;
+    if (!d || d.type !== 'move') return;
+    if (d.y < 90) window.scrollBy(0, -14); else if (d.y > window.innerHeight - 90) window.scrollBy(0, 14);
+    d.raf = requestAnimationFrame(hbScrollLoop);
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (hbDrag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const g = e.target.closest && e.target.closest('[data-hb-grip]'), z = e.target.closest && e.target.closest('[data-hb-rz]');
+    const el = (g || z) && (g || z).closest('#home-blocks > .hb');
+    if (!el) return;
+    e.preventDefault();
+    const d = { el, pid: e.pointerId, x: e.clientX, y: e.clientY, cool: 0, raf: 0 };
+    if (g) {
+      d.type = 'move';
+      d.startOrder = hbEls().map((x) => x.dataset.k);
+      d.chip = document.createElement('div');
+      d.chip.className = 'hb-chip';
+      d.chip.textContent = hbName(el);
+      d.chip.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 14}px)`;
+      document.body.appendChild(d.chip);
+      el.classList.add('dragging');
+    } else {
+      const box = hbBox(), gap = parseFloat(getComputedStyle(box).columnGap) || 14;
+      d.type = z.dataset.hbRz;
+      d.gap = gap; d.col = (box.clientWidth - gap * 11) / 12;
+      d.startSpan = Number(el.dataset.span); d.startH = parseInt(el.style.getPropertyValue('--h'), 10) || 0;
+      const prev = el.style.getPropertyValue('--h');
+      el.style.setProperty('--h', '0px');
+      d.nat = el.getBoundingClientRect().height;
+      el.style.setProperty('--h', prev || '0px');
+      el.classList.add('resizing');
+    }
+    document.body.classList.add('hb-dragging');
+    hbDrag = d;
+    window.addEventListener('pointermove', hbOnMove);
+    window.addEventListener('pointerup', hbOnUp);
+    window.addEventListener('pointercancel', hbOnUp);
+    if (g) d.raf = requestAnimationFrame(hbScrollLoop);
+  });
+  document.addEventListener('dblclick', (e) => {
+    const z = e.target.closest && e.target.closest('[data-hb-rz="y"]');
+    if (!z) return;
+    const el = z.closest('.hb');
+    hbSetH(el, 0); hbSave();
+    announce(`${hbName(el)}: altura automática`);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && hbDrag) { e.preventDefault(); hbStop(true); return; }
+    const g = e.target.closest && e.target.closest('[data-hb-grip]');
+    if (!g || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    const el = g.closest('.hb'), k = el.dataset.k;
+    if (e.shiftKey) {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const n = hbSetSpan(el, Number(el.dataset.span) + (e.key === 'ArrowRight' ? 1 : -1));
+        hbSave(); announce(`${hbName(el)}: ${n} de 12 colunas`);
+      } else {
+        const cur = parseInt(el.style.getPropertyValue('--h'), 10) || Math.round(el.getBoundingClientRect().height);
+        const n = hbSetH(el, cur + (e.key === 'ArrowDown' ? 40 : -40));
+        hbSave(); announce(n ? `${hbName(el)}: altura mínima ${n} pixels` : `${hbName(el)}: altura automática`);
+      }
+      return;
+    }
+    hbMove(k, e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1);
+    g.focus();
+  });
+  // Projetos: Alt + seta move o projeto em foco (alternativa ao arrastar)
+  document.addEventListener('keydown', (e) => {
+    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    const row = e.target.closest && e.target.closest('.nav-row[data-pid]');
+    if (!row) return;
+    e.preventDefault();
+    const id = row.dataset.pid, p = getProject(id), inSheet = !!row.closest('.sheet');
+    moveProject(id, e.key === 'ArrowUp' ? -1 : 1);
+    refreshProjectViews(); if (inSheet) refreshSheet();
+    const a = document.querySelector(`.nav-row[data-pid="${id}"] > a`);
+    if (a) a.focus();
+    const sibs = p ? sibsOf(p) : [];
+    if (p) announce(`${p.name}, posição ${sibs.findIndex((x) => x.id === id) + 1} de ${sibs.length}`);
+  });
 
   /* swipe nas tarefas (toque): direita conclui, esquerda abre opções */
   let sw = null, lastSwipe = 0;
@@ -3691,6 +3899,7 @@
     const prev = S.route;
     S.route = parseRoute();
     S.sidebarOpen = false;
+    S.homeEdit = false;
     if (!(prev.view === 'project' && S.route.view === 'project' && prev.id === S.route.id)) {
       S.filters = { q: '', priority: 'all' };
       S.filtersOpen = false;
