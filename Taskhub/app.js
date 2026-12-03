@@ -695,7 +695,10 @@
     const set = { projects: pick('projects'), milestones: pick('milestones'), tasks: pick('tasks'), activity: pick('activity'), water_log: pick('water_log'), finance_items: pick('finance_items'), finance_payments: pick('finance_payments'), finance_lines: pick('finance_lines'), finance_receipts: pick('finance_receipts'), finance_meal: pick('finance_meal') };
     set.projects.sort((a, b) => (a.parent_id ? 1 : 0) - (b.parent_id ? 1 : 0));
     if (!Object.values(set).some((a) => a.length)) { toast('Nenhum dado encontrado no arquivo.', 'error'); return; }
-    if (!confirm(`Importar ${set.projects.length} projetos e ${set.tasks.length} tarefas? Itens com o mesmo id são atualizados; nada é apagado.`)) return;
+    askDialog('Importar backup?', `${plural(set.projects.length, 'projeto', 'projetos')} e ${plural(set.tasks.length, 'tarefa', 'tarefas')}. Itens com o mesmo id são atualizados; nada é apagado.`, 'Importar', () => runImport(set));
+  }
+  async function runImport(set) {
+    closeOverlay();
     for (const table of Object.keys(set)) {
       for (const row of set[table]) {
         try { await Store.save(table, row); } catch (e) { console.error(e); toast('Falha ao importar. Importação interrompida.', 'error'); return; }
@@ -931,14 +934,15 @@
         total += n;
         const lvl = n === 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : n <= 4 ? 3 : 4;
         const label = `${plural(n, 'tarefa concluída', 'tarefas concluídas')} em ${day.getDate()} de ${MONTHS[day.getMonth()]}`;
-        cells += `<i class="cell ${day.getTime() === today.getTime() ? 'today' : ''} ${S.heatDay === ymd(day) ? 'sel' : ''}" data-l="${lvl}" data-tip="${label}" data-action="heat-day" data-value="${ymd(day)}"></i>`;
+        const stop = S.heatDay ? S.heatDay === ymd(day) : day.getTime() === today.getTime();
+        cells += `<i class="cell ${day.getTime() === today.getTime() ? 'today' : ''} ${S.heatDay === ymd(day) ? 'sel' : ''}" role="button" tabindex="${stop ? 0 : -1}" aria-label="${label}" aria-pressed="${S.heatDay === ymd(day)}" data-l="${lvl}" data-tip="${label}" data-action="heat-day" data-value="${ymd(day)}"></i>`;
       }
     }
     if (months[1] && months[0]) months[0] = '';
     return { total, weeks: WEEKS, inner: `<div class="heat-inner">
       <div class="heat-months">${months.map((m) => `<span>${m}</span>`).join('')}</div>
       <div class="heat-days"><span></span><span>seg</span><span></span><span>qua</span><span></span><span>sex</span><span></span></div>
-      <div class="heat" role="img" aria-label="Tarefas concluídas por dia">${cells}</div>
+      <div class="heat" role="group" aria-label="Tarefas concluídas por dia. Use as setas para mudar o dia e Enter para ver as tarefas.">${cells}</div>
     </div>`, legend: `<div class="heat-legend">menos ${[0, 1, 2, 3, 4].map((l) => `<i class="cell" data-l="${l}"></i>`).join('')} mais</div>` };
   }
   let heatRO = null;
@@ -1147,6 +1151,7 @@
     return a && a[theme] ? a[theme] : null;
   }
   function applyAccent() {
+    syncThemeColor();
     const root = document.documentElement;
     const theme = root.dataset.theme;
     const vars = ['--accent', '--accent-ink', '--accent-text', '--accent-soft'];
@@ -1168,6 +1173,15 @@
     root.style.setProperty('--accent-ink', ink);
     root.style.setProperty('--accent-text', text);
     root.style.setProperty('--accent-soft', soft);
+  }
+  // A barra do celular acompanha o fundo do tema e da skin escolhidos no app.
+  function syncThemeColor() {
+    requestAnimationFrame(() => {
+      const bg = getComputedStyle(document.body).backgroundColor;
+      if (!bg) return;
+      const metas = document.querySelectorAll('meta[name="theme-color"]');
+      metas.forEach((m, i) => { if (i) m.remove(); else { m.removeAttribute('media'); m.content = bg; } });
+    });
   }
   const systemTheme = () => (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   function setTheme(mode) {
@@ -1539,18 +1553,30 @@
   }
 
   function authView() {
-    const signup = S.authMode === 'signup';
+    const mode = S.authMode; // signin, signup, reset (pedir link) ou newpass (voltou pelo link do e-mail)
+    const sub = {
+      signin: 'Entre para ver suas tarefas em qualquer dispositivo.',
+      signup: 'Crie sua conta para sincronizar suas tarefas.',
+      reset: 'Digite seu e-mail. Enviamos um link para criar uma nova senha.',
+      newpass: 'Crie uma nova senha para sua conta.'
+    }[mode];
+    const btn = { signin: 'Entrar', signup: 'Criar conta', reset: 'Enviar link', newpass: 'Salvar nova senha' }[mode];
+    const pass = (id, label, auto) => `<div class="field"><label for="${id}">${label}</label><div class="pass-wrap">
+      <input class="input" id="${id}" type="password" name="password" minlength="6" autocomplete="${auto}" required>
+      <button type="button" class="icon-btn sm pass-eye" data-action="pass-eye" aria-label="Mostrar senha" aria-pressed="false">${icon('eye', 18)}</button></div>
+      ${auto === 'new-password' ? '<small class="hint">Mínimo de 6 caracteres.</small>' : ''}</div>`;
     return `<div class="auth"><div class="auth-card">
       <div class="logo">${icon('check', 26)}</div>
       <h1>${esc(APP_NAME)}</h1>
-      <p class="sub">${signup ? 'Crie sua conta para sincronizar suas tarefas.' : 'Entre para ver suas tarefas em qualquer dispositivo.'}</p>
-      <form data-form="auth">
-        <div class="field"><input class="input" type="email" name="email" placeholder="E-mail" autocomplete="email" required aria-label="E-mail"></div>
-        <div class="field"><input class="input" type="password" name="password" placeholder="Senha" minlength="6" autocomplete="${signup ? 'new-password' : 'current-password'}" required aria-label="Senha"></div>
-        ${S.authMsg ? `<div class="${S.authMsg.ok ? 'auth-ok' : 'auth-err'}">${esc(S.authMsg.text)}</div>` : ''}
-        <button class="btn primary block" type="submit">${signup ? 'Criar conta' : 'Entrar'}</button>
+      <p class="sub">${sub}</p>
+      <form data-form="auth" novalidate>
+        ${mode !== 'newpass' ? '<div class="field"><label for="au-email">E-mail</label><input class="input" id="au-email" type="email" name="email" autocomplete="email" inputmode="email" required></div>' : ''}
+        ${mode === 'signin' ? pass('au-pass', 'Senha', 'current-password') : mode === 'reset' ? '' : pass('au-pass', mode === 'newpass' ? 'Nova senha' : 'Senha', 'new-password')}
+        ${mode === 'signin' ? '<div class="auth-forgot"><button type="button" class="link-btn" data-action="auth-mode" data-value="reset">Esqueci a senha</button></div>' : ''}
+        ${S.authMsg ? `<div class="${S.authMsg.ok ? 'auth-ok' : 'auth-err'}" role="${S.authMsg.ok ? 'status' : 'alert'}">${esc(S.authMsg.text)}</div>` : ''}
+        <button class="btn primary block" type="submit">${btn}</button>
       </form>
-      <div class="auth-switch">${signup ? 'Já tem conta?' : 'Primeira vez aqui?'} <button data-action="auth-switch">${signup ? 'Entrar' : 'Criar conta'}</button></div>
+      ${mode === 'newpass' ? '' : `<div class="auth-switch">${mode === 'signup' ? 'Já tem conta?' : mode === 'reset' ? 'Lembrou a senha?' : 'Primeira vez aqui?'} <button data-action="auth-mode" data-value="${mode === 'signin' ? 'signup' : 'signin'}">${mode === 'signin' ? 'Criar conta' : 'Entrar'}</button></div>`}
     </div></div>`;
   }
 
@@ -1676,7 +1702,7 @@
     const keep = active && active.id && ['INPUT', 'TEXTAREA'].includes(active.tagName) ? { id: active.id, v: active.value, s: active.selectionStart, e: active.selectionEnd } : null;
 
     if (S.loading) { app.innerHTML = skeleton(); return; }
-    if (Store.mode === 'cloud' && !S.user) { app.innerHTML = authView(); return; }
+    if (Store.mode === 'cloud' && (!S.user || S.recovery)) { app.innerHTML = authView(); return; }
     if (S.loadError) { blurIn(app); app.innerHTML = errorView(); return; }
     let view = '', title = APP_NAME;
     if (S.route.view === 'project') {
@@ -1692,7 +1718,7 @@
     if (S.route.view === 'home') view = homeView();
     baseTitle = title === APP_NAME ? APP_NAME : `${title} · ${APP_NAME}`;
     setDocTitle(baseTitle);
-    blurIn(app); app.innerHTML = `<div class="shell">${sidebar()}<main class="main">
+    blurIn(app); app.innerHTML = `<div class="shell"><button type="button" class="skip-link" data-action="skip-main">Pular para o conteúdo</button>${sidebar()}<main class="main" id="main" tabindex="-1">
       <header class="topbar"><span class="logo">${icon('check', 13)}</span><span class="tb-title">${esc(title)}</span><button type="button" class="icon-btn tb-search" data-action="search" aria-label="Buscar em tarefas e finanças">${icon('search', 19)}</button></header>
       <div class="view">${view}</div></main>${tabbar()}${fabBtn()}</div>`;
 
@@ -1901,6 +1927,16 @@
       </form></div></div>`;
     setTimeout(() => { const i = document.getElementById('pj-name'); if (i) i.focus(); }, 30);
   }
+  // Confirmação no estilo do app (no lugar do confirm() do navegador).
+  let askOk = null;
+  function askDialog(title, text, okLabel, onOk, danger) {
+    askOk = onOk;
+    blurIn(overlay); overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="alertdialog" aria-label="${esc(title)}" aria-describedby="ask-text">
+      <h2>${esc(title)}</h2>
+      <p class="dlg-text" id="ask-text">${esc(text)}</p>
+      <div class="acts"><span></span><div class="r"><button type="button" class="btn" data-action="close-overlay">Cancelar</button><button type="button" class="btn ${danger ? 'danger' : 'primary'}" data-action="ask-ok">${esc(okLabel)}</button></div></div>
+    </div></div>`;
+  }
   function deleteProjectDialog(p) {
     const ts = S.tasks.filter((t) => t.project_id === p.id);
     const recs = ts.filter((t) => t.recurrence).length, n = ts.length - recs;
@@ -2048,17 +2084,33 @@
     if (drawerId && (!id || drawerId === id)) refreshDrawer();
   }
   const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let lastDoneUndo = null;
   // Conclui/reabre. Ao concluir numa lista, a linha desliza para fora antes de ir para "Concluídas".
   function toggleTask(id, row) {
     const t = getTask(id);
     if (!t) return;
     const go = () => {
-      if (t.status !== 'done') {
+      const finishing = t.status !== 'done';
+      const prev = { status: t.status, completed_at: t.completed_at };
+      if (finishing) {
         S.justDone = t.id; setTimeout(() => { S.justDone = null; }, 800);
         try { if (navigator.vibrate && !reduceMotion()) navigator.vibrate(12); } catch (err) {}
       }
-      setStatus(t, t.status === 'done' ? 'todo' : 'done');
+      setStatus(t, finishing ? 'done' : 'todo');
       afterTaskChange(id);
+      if (!finishing) return;
+      // Concluir sem querer (toque ou swipe) tem volta rápida pelo aviso.
+      const act = S.activity[0] && S.activity[0].task_id === t.id && S.activity[0].type === 'done' ? S.activity[0] : null;
+      if (lastDoneUndo) lastDoneUndo.finish(false);
+      const entry = undoable('Tarefa concluída', () => {
+        if (!getTask(t.id)) return;
+        updateTask(t, prev);
+        if (act) { S.activity = S.activity.filter((x) => x !== act); removeRow('activity', act.id); }
+        afterTaskChange(t.id);
+      }, () => {});
+      lastDoneUndo = entry;
+      const end = entry.finish;
+      entry.finish = (u) => { if (lastDoneUndo === entry) lastDoneUndo = null; end(u); };
     };
     if (row && t.status !== 'done' && !reduceMotion()) {
       if (row.classList.contains('leaving')) return;
@@ -2101,7 +2153,23 @@
       }
       case 'signout': Store.signOut(); break;
       case 'retry-load': retryLoad(); break;
-      case 'auth-switch': S.authMode = S.authMode === 'signin' ? 'signup' : 'signin'; S.authMsg = null; render(); break;
+      case 'auth-mode': {
+        const em = document.getElementById('au-email');
+        const keepEmail = em ? em.value : '';
+        S.authMode = el.dataset.value; S.authMsg = null; render();
+        const n = document.getElementById('au-email');
+        if (n) { n.value = keepEmail; (keepEmail ? document.getElementById('au-pass') || n : n).focus(); }
+        break;
+      }
+      case 'pass-eye': {
+        const inp = el.parentElement.querySelector('input');
+        const show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        el.setAttribute('aria-pressed', String(show));
+        el.setAttribute('aria-label', show ? 'Esconder senha' : 'Mostrar senha');
+        el.innerHTML = icon(show ? 'eyeOff' : 'eye', 18);
+        break;
+      }
       case 'new-project': S.sidebarOpen = false; render(); projectDialog(null, { parent: el.dataset.parent || '' }); break;
       case 'edit-project': projectDialog(getProject(id)); break;
       case 'new-recurring': recurringDialog(id); break;
@@ -2170,6 +2238,8 @@
         form.querySelectorAll('.emoji-pick button').forEach((b) => b.classList.toggle('on', b === el));
         break;
       }
+      case 'skip-main': { const m = document.getElementById('main'); if (m) m.focus(); break; }
+      case 'ask-ok': { const f = askOk; askOk = null; closeOverlay(); if (f) f(); break; }
       case 'delete-project': if (getProject(id)) deleteProjectDialog(getProject(id)); break;
       case 'confirm-delete-project': {
         const p = getProject(id);
@@ -2262,7 +2332,11 @@
       }
       case 'reset-time': {
         const t = getTask(drawerId);
-        if (t && confirm('Zerar o tempo registrado desta tarefa?')) { updateTask(t, { time_spent: 0, timer_started_at: null }); afterTaskChange(t.id); }
+        if (!t) break;
+        const prev = { time_spent: t.time_spent, timer_started_at: t.timer_started_at };
+        updateTask(t, { time_spent: 0, timer_started_at: null });
+        afterTaskChange(t.id);
+        undoable('Tempo zerado', () => { if (getTask(t.id)) { updateTask(t, prev); afterTaskChange(t.id); } }, () => {});
         break;
       }
       case 'done-yesterday': {
@@ -2517,10 +2591,26 @@
       toast('Tarefa criada');
     } else if (kind === 'auth') {
       const f = new FormData(form);
-      const email = String(f.get('email')).trim();
-      const password = String(f.get('password'));
+      const email = String(f.get('email') || '').trim();
+      const password = String(f.get('password') || '');
+      const mode = S.authMode;
+      const fail = (text) => { S.authMsg = { ok: false, text }; render(); };
+      if (mode !== 'newpass' && !/^\S+@\S+\.\S+$/.test(email)) return fail('Digite um e-mail válido, como nome@exemplo.com.');
+      if (mode !== 'reset' && password.length < 6) return fail('A senha precisa ter pelo menos 6 caracteres.');
+      const btn = form.querySelector('[type="submit"]');
+      if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
       try {
-        if (S.authMode === 'signup') {
+        if (mode === 'reset') {
+          await Store.resetPassword(email);
+          S.authMsg = { ok: true, text: `Se ${email} tiver conta, o link chega em instantes. Confira também o spam.` };
+          S.authMode = 'signin';
+          render();
+        } else if (mode === 'newpass') {
+          await Store.updatePassword(password);
+          S.recovery = false; S.authMode = 'signin'; S.authMsg = null;
+          render();
+          toast('Senha alterada');
+        } else if (mode === 'signup') {
           const res = await Store.signUp(email, password);
           if (!res.session) {
             S.authMsg = { ok: true, text: 'Conta criada. Confirme o e-mail que enviamos e depois entre.' };
@@ -2532,7 +2622,8 @@
         }
       } catch (err) {
         const m = String((err && err.message) || '');
-        S.authMsg = { ok: false, text: /invalid login/i.test(m) ? 'E-mail ou senha incorretos.' : /already registered/i.test(m) ? 'Este e-mail já tem conta. Use Entrar.' : /confirm/i.test(m) ? 'Confirme seu e-mail antes de entrar.' : 'Não foi possível continuar. Tente novamente.' };
+        if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+        S.authMsg = { ok: false, text: /invalid login/i.test(m) ? 'E-mail ou senha incorretos.' : /rate limit|too many|seconds/i.test(m) ? 'Muitas tentativas seguidas. Aguarde um minuto e tente de novo.' : /different from the old|same password/i.test(m) ? 'Use uma senha diferente da anterior.' : /already registered/i.test(m) ? 'Este e-mail já tem conta. Use Entrar.' : /confirm/i.test(m) ? 'Confirme seu e-mail antes de entrar.' : 'Não foi possível continuar. Tente novamente.' };
         render();
       }
     }
@@ -2626,6 +2717,27 @@
     render();
   }
   document.addEventListener('focusout', (e) => { if (e.target.id === 'd-done') saveDoneInput(e.target); });
+  // Mapa de contribuições: setas andam pelos dias (colunas são semanas), Enter ou espaço abre o dia.
+  document.addEventListener('keydown', (e) => {
+    const c = e.target.closest && e.target.closest('.heat .cell[data-value]');
+    if (!c) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      const v = c.dataset.value;
+      c.click();
+      const n = document.querySelector(`.heat .cell[data-value="${v}"]`);
+      if (n) n.focus();
+      return;
+    }
+    const step = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const cells = [...c.parentElement.children];
+    let i = cells.indexOf(c) + step;
+    while (cells[i] && !cells[i].dataset.value) i += step > 0 ? 1 : -1;
+    const next = cells[i];
+    if (next && next.dataset.value) { c.tabIndex = -1; next.tabIndex = 0; next.focus(); }
+  });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.id === 'd-done') { e.preventDefault(); saveDoneInput(e.target); return; }
     if (e.key === 'Tab' && overlay.firstElementChild) {
@@ -3997,6 +4109,9 @@
     S.route = parseRoute();
     S.user = await Store.getUser();
     if (Store.mode === 'cloud') {
+      // Voltou pelo link de "Esqueci a senha": pede a nova senha antes de abrir o app.
+      Store.onRecovery(() => { S.recovery = true; S.authMode = 'newpass'; S.authMsg = null; render(); });
+      if (/type=recovery/.test(location.hash)) { S.recovery = true; S.authMode = 'newpass'; }
       Store.onAuth(async (event, user) => {
         const was = S.user;
         S.user = user;

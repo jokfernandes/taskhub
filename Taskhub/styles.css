@@ -1217,3 +1217,20 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 #toasts .toast.sync { background: var(--surface); color: var(--text); border: 1px solid var(--border); font-size: 13px; padding: 8px 14px; }
 #toasts .toast.sync.off::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex: none; }
 #toasts .toast.sync.ok::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+
+/* v32: login, acessibilidade */
+.skip-link { position: fixed; top: 8px; left: 8px; z-index: 200; padding: 10px 16px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-weight: 600; transform: translateY(-160%); transition: transform .15s; }
+.skip-link:focus-visible { transform: none; }
+.main:focus { outline: none; }
+.auth-card .field label { display: block; font-size: 13px; font-weight: 550; color: var(--text-2); margin-bottom: 6px; }
+.auth-card .hint { display: block; font-size: 12.5px; color: var(--text-3); margin-top: 6px; }
+.pass-wrap { position: relative; }
+.pass-wrap .input { padding-right: 48px; }
+.pass-wrap .pass-eye { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: var(--text-2); }
+.auth-forgot { display: flex; justify-content: flex-end; margin: -4px 0 14px; }
+.auth-ok { color: var(--text); background: var(--accent-soft); border-radius: 12px; padding: 10px 12px; font-size: 13.5px; margin: 4px 0 12px; }
+.btn[aria-busy="true"] { opacity: .6; cursor: progress; }
+.heat .cell[role="button"] { cursor: pointer; }
+.heat .cell:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; border-radius: 3px; }
+.link-btn { min-height: 24px; }
+@media (prefers-reduced-motion: reduce) { .skip-link { transition: none; } }
