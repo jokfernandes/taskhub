@@ -1211,3 +1211,9 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 .hb[data-span="3"] .hb-dim, .hb[data-span="4"] .hb-dim { margin-left: auto; }
 .hb-help-short { display: none; }
 @media (max-width: 860px) { .home-edit-bar { position: static; } .hb-help-long { display: none; } .hb-help-short { display: inline; } }
+
+/* v31: aviso de sincronização */
+#toasts .toast.sync[hidden] { display: none; }
+#toasts .toast.sync { background: var(--surface); color: var(--text); border: 1px solid var(--border); font-size: 13px; padding: 8px 14px; }
+#toasts .toast.sync.off::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex: none; }
+#toasts .toast.sync.ok::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }

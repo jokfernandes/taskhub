@@ -194,6 +194,34 @@
       toast('Não foi possível excluir. Verifique sua conexão.', 'error');
     }
   }
+  // Aviso discreto de sincronização: só aparece sem conexão ou quando o envio demora.
+  let syncEl = null, syncShowT = 0, syncHideT = 0, syncWasOff = false;
+  function syncStatus(st) {
+    if (!syncEl) {
+      syncEl = document.createElement('div');
+      syncEl.className = 'toast sync';
+      syncEl.setAttribute('role', 'status');
+      syncEl.hidden = true;
+      document.getElementById('toasts').prepend(syncEl);
+    }
+    clearTimeout(syncShowT);
+    const show = (text, cls) => { clearTimeout(syncHideT); syncEl.textContent = text; syncEl.className = `toast sync ${cls || ''}`; syncEl.hidden = false; };
+    if (st.pending && st.offline) {
+      syncWasOff = true;
+      show(`Sem conexão · ${plural(st.pending, 'alteração guardada', 'alterações guardadas')} neste aparelho`, 'off');
+    } else if (st.pending) {
+      if (syncWasOff) show('Enviando alterações…');
+      else if (syncEl.hidden) syncShowT = setTimeout(() => show('Salvando…'), 1500);
+    } else if (!syncEl.hidden && !syncEl.classList.contains('ok')) {
+      if (syncWasOff) { show('Tudo salvo', 'ok'); syncHideT = setTimeout(() => { syncEl.hidden = true; }, 2000); }
+      else syncEl.hidden = true;
+      syncWasOff = false;
+    }
+  }
+  if (Store.onSync) {
+    Store.onSync(syncStatus);
+    Store.onSyncError(() => toast('Uma alteração feita sem conexão não pôde ser salva.', 'error'));
+  }
   function normalize(data) {
     S.projects = data.projects || [];
     S.milestones = data.milestones || [];
@@ -212,8 +240,11 @@
   }
   async function loadData() {
     try {
-      normalize(await Store.load());
-      lastSync = Date.now();
+      const data = await Store.load();
+      normalize(data);
+      if (data._stale && !S.stale) toast('Sem conexão. Mostrando a última cópia salva neste aparelho.');
+      S.stale = !!data._stale;
+      lastSync = S.stale ? 0 : Date.now();
       S.loadError = false;
     } catch (e) {
       console.error(e);
@@ -3937,7 +3968,10 @@
     window.scrollTo(0, 0);
     openPending();
   });
-  window.addEventListener('online', () => { if (S.loadError) retryLoad(); });
+  window.addEventListener('online', async () => {
+    if (S.loadError) { retryLoad(); return; }
+    if (S.stale && S.user) { await Store.flush(); await loadData(); if (!overlay.firstElementChild && !dragId) render(); }
+  });
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && pomoFull) { pomoFull = false; render(); } });
   document.addEventListener('visibilitychange', async () => {
     if (document.hidden) return;

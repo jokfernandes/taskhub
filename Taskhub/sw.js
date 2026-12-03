@@ -1,25 +1,42 @@
-// Service worker: rede primeiro, cache como reserva (o app abre mesmo sem internet).
-const CACHE = 'taskhub-v30';
+// Service worker: a página vem da rede (com reserva no cache); os demais arquivos abrem do cache
+// na hora e são atualizados em segundo plano. Subir CACHE a cada versão publicada.
+const CACHE = 'taskhub-v31';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './store.js', './config.js', './vendor/supabase.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' evita pegar arquivo velho do cache HTTP do navegador.
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
   );
 });
+
+const keep = (req, res) => {
+  if (res && res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+  return res;
+};
+// Rede com prazo: com sinal ruim, cai para o cache em 3 s em vez de ficar esperando.
+function netFirst(req) {
+  return new Promise((resolve) => {
+    let done = false;
+    const fallback = () => caches.match(req).then((m) => m || caches.match('./index.html')).then((m) => { if (!done && m) { done = true; resolve(m); } return m; });
+    const timer = setTimeout(fallback, 3000);
+    fetch(req)
+      .then((res) => { clearTimeout(timer); keep(req, res); if (!done) { done = true; resolve(res); } })
+      .catch(() => { clearTimeout(timer); fallback().then((m) => { if (!done) { done = true; resolve(m || Response.error()); } }); });
+  });
+}
+function cacheFirst(req) {
+  return caches.match(req).then((hit) => {
+    const net = fetch(req).then((res) => keep(req, res)).catch(() => hit);
+    return hit || net;
+  });
+}
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
-  e.respondWith(
-    fetch(req)
-      .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(req, copy));
-        return res;
-      })
-      .catch(() => caches.match(req).then((m) => m || caches.match('./index.html')))
-  );
+  e.respondWith(req.mode === 'navigate' ? netFirst(req) : cacheFirst(req));
 });
