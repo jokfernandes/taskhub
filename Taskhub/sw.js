@@ -1,6 +1,6 @@
 // Service worker: a página vem da rede (com reserva no cache); os demais arquivos abrem do cache
 // na hora e são atualizados em segundo plano. Subir CACHE a cada versão publicada.
-const CACHE = 'taskhub-v32';
+const CACHE = 'taskhub-v33';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './store.js', './config.js', './vendor/supabase.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (e) => {

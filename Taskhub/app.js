@@ -617,7 +617,8 @@
   function milestonesBlock(p) {
     const ms = projMilestones(p.id);
     const today = ymd(new Date());
-    return `<div class="ms-box ${ms.length ? '' : 'none'}" role="group" aria-label="Marcos"><div class="ms-head"><span class="section-label">Marcos</span><button class="btn ghost" data-action="new-milestone" data-id="${p.id}">${icon('plus', 15)}Marco</button></div>
+    if (!ms.length) return `<div class="ms-box none"><button class="btn ghost ms-add" data-action="new-milestone" data-id="${p.id}">${icon('plus', 15)}Adicionar marco</button></div>`;
+    return `<div class="ms-box" role="group" aria-label="Marcos"><div class="ms-head"><span class="section-label">Marcos</span><button class="btn ghost" data-action="new-milestone" data-id="${p.id}">${icon('plus', 15)}Marco</button></div>
       ${ms.length ? `<div class="ms-list">${ms.map((m) => {
         const s = msStats(m);
         const late = m.due_date && m.due_date < today && s.pct < 100;
@@ -832,7 +833,7 @@
       <span class="t-title"><button type="button" class="t-link" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></span>
       <span class="t-meta">
         ${t.recur_source ? `<span class="cl-chip" title="Gerada por uma recorrência">${icon('repeat', 13)}</span>` : ''}
-        ${t.status === 'doing' ? '<span class="pill doing">Em andamento</span>' : ''}${t.status === 'waiting' || t.status === 'approval' ? `<span class="pill wait">${STATUS[t.status]}</span>` : ''}
+        ${mode === 'grouped' ? '' : `${t.status === 'doing' ? '<span class="pill doing">Em andamento</span>' : ''}${t.status === 'waiting' || t.status === 'approval' ? `<span class="pill wait">${STATUS[t.status]}</span>` : ''}`}
         ${clChip(t)}
         ${t.labels.map((l) => `<span class="label">${esc(l)}</span>`).join('')}
         ${prioTag(t.priority)}
@@ -882,12 +883,41 @@
       </div>
     </div>`;
   }
+  // Junta 3 ou mais ações seguidas iguais (mesmo tipo, projeto e dia, com até 30 min entre elas) numa linha só.
+  function groupActs(items) {
+    const out = [];
+    for (const a of items) {
+      const g = out[out.length - 1];
+      const same = g && g.a.type === a.type && g.a.project_id === a.project_id && dayLabel(g.last.created_at) === dayLabel(a.created_at) && Math.abs(new Date(g.last.created_at) - new Date(a.created_at)) <= 18e5;
+      if (same) { g.list.push(a); g.last = a; } else out.push({ a, list: [a], last: a });
+    }
+    return out.flatMap((g) => (g.list.length >= 3 ? [{ ...g.a, _group: g.list }] : g.list));
+  }
   function timeline(items, opts) {
     opts = opts || {};
     if (!items.length) return `<div class="empty sm"><p>Nada por aqui ainda. Cada tarefa criada, iniciada ou concluída aparece neste histórico.</p></div>`;
+    items = groupActs(items);
+    if (opts.max) items = items.slice(0, opts.max);
     let html = '<div class="tl">';
     let lastDay = '';
     for (const a of items) {
+      if (a._group) {
+        const day = dayLabel(a.created_at);
+        if (day !== lastDay) { html += `<div class="tl-day">${day}</div>`; lastDay = day; }
+        const meta = ACT[a.type] || { verb: a.type, icon: 'activity' };
+        const proj = opts.showProject && getProject(a.project_id);
+        const names = a._group.map((x) => String(x.message).replace(/^#\d+\s+/, ''));
+        const shown = names.slice(0, 3).map(esc).join(', ') + (names.length > 3 ? ` e mais ${names.length - 3}` : '');
+        html += `<div class="tl-item act-${a.type} grouped">
+          <span class="tl-dot">${icon(meta.icon, 14)}</span>
+          <div class="tl-body">
+            <div class="what"><b>${meta.verb}</b> ${plural(names.length, 'tarefa', 'tarefas')}${proj ? ` <span class="tl-proj">em ${pdot(proj)}${esc(proj.emoji)} ${esc(proj.name)}</span>` : ''}</div>
+            <div class="tl-names">${shown}</div>
+            <div class="when">${timeLabel(a._group[a._group.length - 1].created_at)} a ${timeLabel(a.created_at)}</div>
+          </div>
+        </div>`;
+        continue;
+      }
       const day = dayLabel(a.created_at);
       if (day !== lastDay) { html += `<div class="tl-day">${day}</div>`; lastDay = day; }
       const meta = ACT[a.type] || { verb: a.type, icon: 'activity' };
@@ -1394,7 +1424,7 @@
         <div class="stat hero"><b>${open.length}</b><span>${open.length === 1 ? 'tarefa aberta' : 'tarefas abertas'}</span></div>
         <div class="stat"><b>${doing.length}</b><span>em andamento</span></div>
         <div class="stat"><b>${doneWeek.length}</b><span>concluídas em 7 dias</span></div>
-        <div class="stat"><b>${st}</b><span>${st === 0 ? 'Conclua uma tarefa para começar a sequência' : st === 1 ? 'dia seguido' : 'dias seguidos'}</span></div>
+        <div class="stat"><b>${st}</b><span>${st === 1 ? 'dia seguido' : 'dias seguidos'}</span>${st === 0 ? '<small class="stat-hint">Conclua uma tarefa hoje para começar</small>' : ''}</div>
       </div>`,
       water: () => waterCard(),
       heat: () => `<section class="card"><h2>Contribuições <small class="heat-sub">${heatSub(hm.total, hm.weeks)}</small></h2><div class="heat-wrap" data-weeks="${hm.weeks}">${hm.inner}</div>${hm.legend}${heatDayList()}</section>`,
@@ -1403,7 +1433,7 @@
             ? `<div class="dl">${deadlines.map((t) => { const d = dueInfo(t); const p = getProject(t.project_id); return `<div class="dl-item" data-action="open-task" data-id="${t.id}">${prioTag(t.priority)}<span class="t-title"><button type="button" class="t-link" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></span><span class="due ${d.overdue ? 'overdue' : ''}">${icon('calendar', 13)}${d.label}</span><span class="emoji" title="${esc(p ? p.name : '')}">${esc(p ? p.emoji : '')}</span></div>`; }).join('')}</div>`
             : '<div class="empty sm"><p>Defina uma data em uma tarefa e ela aparece aqui.</p></div>'}
         </section>`,
-      activity: () => `<section class="card"><h2>Atividade recente</h2>${timeline(S.activity.filter((a) => !isArchived(getProject(a.project_id))).slice(0, 8), { showProject: true })}</section>`
+      activity: () => `<section class="card"><h2>Atividade recente</h2>${timeline(S.activity.filter((a) => !isArchived(getProject(a.project_id))).slice(0, 60), { showProject: true, max: 8 })}</section>`
     };
     const edit = !!S.homeEdit, names = Object.fromEntries(HOME_BLOCKS.map((x) => [x[0], x[1]])), order = homeOrder();
     const cell = (k, i) => {
@@ -1470,7 +1500,7 @@
         return `<div class="group"><button class="group-head" data-action="toggle-done"><span class="chev ${S.showDone ? 'open' : ''}">${icon('chev', 15)}</span>Concluídas <span class="n">${items.length}</span></button>
           ${S.showDone ? `<div class="list" data-col="done">${items.map(taskRow).join('')}</div>` : ''}</div>`;
       }
-      return `<div class="group"><div class="group-head">${STATUS[status]} <span class="n">${items.length}</span></div><div class="list" data-col="${status}">${items.map(taskRow).join('')}</div></div>`;
+      return `<div class="group"><div class="group-head">${STATUS[status]} <span class="n">${items.length}</span></div><div class="list" data-col="${status}">${items.map((t) => taskRow(t, 'grouped')).join('')}</div></div>`;
     }).join('');
     if (tpls.length) html += `<div class="group"><div class="group-head">${icon('repeat', 14)} Recorrentes <span class="n">${tpls.length}</span></div><div class="list">${tpls.map(tplRow).join('')}</div></div>`;
     return html || `<div class="empty sm"><p>Nenhuma tarefa encontrada com esses filtros.</p></div>`;
@@ -1528,7 +1558,7 @@
         <div class="segmented">${tabLink('list', 'Lista', 'list')}${tabLink('board', 'Quadro', 'board')}${tabLink('activity', 'Atividade', 'activity')}</div>
         ${tab !== 'activity' ? `<button type="button" class="btn filter-btn" data-action="toggle-filters" aria-expanded="${S.filtersOpen}">${icon('search', 15)}Filtrar${filtersActive() ? '<i class="fdot" aria-label="filtros ativos"></i>' : ''}</button><div class="tools ${S.filtersOpen ? 'open' : ''}">
           <label class="search">${icon('search', 15)}<input id="search" data-filter="q" placeholder="Buscar tarefa" value="${esc(S.filters.q)}" aria-label="Buscar tarefas"></label>
-          ${tab === 'list' ? `<select class="select" data-filter="sort" aria-label="Ordenar">${Object.keys(SORTS).map((k) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${SORTS[k]}</option>`).join('')}</select>` : ''}
+          ${tab === 'list' ? `<select class="select" data-filter="sort" aria-label="Ordenar por">${Object.keys(SORTS).map((k) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>Ordenar: ${SORTS[k].toLowerCase()}</option>`).join('')}</select>` : ''}
           <select class="select" data-filter="priority" aria-label="Prioridade">
             <option value="all">Todas as prioridades</option>
             ${['5', '4', '3', '2', '1'].map((k) => `<option value="${k}" ${String(S.filters.priority) === k ? 'selected' : ''}>Prioridade: ${PRIO[k]}</option>`).join('')}
@@ -1835,7 +1865,7 @@
             <div class="big"><span data-elapsed="${t.id}">${fmtDur(elapsed(t))}</span><small>tempo registrado${elapsed(t) >= 1 ? ' · <button type="button" class="link-btn" data-action="reset-time">zerar</button>' : ''}</small></div>
             ${playBtn(t, 'lg') || ''}
           </div>
-          <div class="field"><span class="lbl">Status</span>${seg('status', STATUS, t.status)}</div>` : ''}
+          <div class="field"><span class="lbl">Status</span>${seg('status', STATUS, t.status).replace('segmented sm', 'segmented sm st-seg')}</div>` : ''}
         <div class="field"><span class="lbl">Prioridade<small>${PRIO[t.priority]}</small></span>
           <div class="prio-pick">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="prio p${n} ${t.priority === n ? 'on' : ''}" data-action="set-priority" data-value="${n}" aria-label="Prioridade ${n}: ${PRIO[n]}" aria-pressed="${t.priority === n}" title="${PRIO[n]}">${n}</button>`).join('')}</div></div>
         ${!tpl ? `<div class="field"><label for="d-due">Prazo</label><input class="input" type="date" id="d-due" value="${esc(t.due_date || '')}">${quickDue(t.due_date)}
@@ -3562,7 +3592,14 @@
     const meals = S.finItems.filter((i) => i.kind === 'meal'), mealTotal = meals.reduce((n, i) => n + finMealBalance(i), 0);
     const toPay = T.out - T.paidOut, toGet = T.inn - T.gotIn, pct = finPct(T.paidOut, T.out);
     let body = '';
-    if (tab === 'month') {
+    if (tab === 'month' && !S.finItems.length) {
+      body = `<div class="empty fin-empty">
+        <div class="big">${icon('wallet', 30)}</div>
+        <h2>Comece pelas contas do mês</h2>
+        <p>Cadastre o que você paga todo mês e o saldo das suas contas. O resumo, os gráficos e a previsão do fim do mês aparecem aqui.</p>
+        <div class="acts"><button type="button" class="btn primary" data-action="fin-new" data-value="bill">${icon('plus', 16)}Adicionar conta a pagar</button><button type="button" class="btn" data-action="fin-new" data-value="account">Cadastrar conta bancária</button></div>
+      </div>`;
+    } else if (tab === 'month') {
       const fc = finForecast(m, saldo), curKey = monthKey(new Date());
       body = `<div class="fin-sum" role="list">
         ${finCard('hero', 'A pagar no mês', money(toPay), `${pct}% pago de ${money(T.out)}`)}
