@@ -641,6 +641,28 @@
   }
 
   // Heatmap: lista do dia clicado
+  // Atualizações locais: refazem só o bloco que mudou, sem redesenhar a tela inteira.
+  function patchWater(action) {
+    const el = document.querySelector('section.card.water');
+    if (!el || S.waterEdit) { render(); return; }
+    el.outerHTML = waterCard();
+    const b = document.querySelector(`section.card.water [data-action="${action}"]`);
+    if (b) b.focus({ preventScroll: true });
+  }
+  function patchHeat() {
+    const sec = document.querySelector('.hb[data-k="heat"] > section');
+    if (!sec) return false;
+    sec.querySelectorAll('.heat .cell[data-value]').forEach((c) => {
+      const on = c.dataset.value === S.heatDay;
+      c.classList.toggle('sel', on);
+      c.setAttribute('aria-pressed', String(on));
+    });
+    const old = sec.querySelector('.heat-day');
+    if (old) old.remove();
+    const html = heatDayList();
+    if (html) sec.insertAdjacentHTML('beforeend', html);
+    return true;
+  }
   function heatDayList() {
     if (!S.heatDay) return '';
     const items = realTasks().filter((t) => t.status === 'done' && t.completed_at && ymd(new Date(t.completed_at)) === S.heatDay);
@@ -2304,9 +2326,9 @@
       }
       case 'archived': if (S.sidebarOpen) { S.sidebarOpen = false; render(); } archivedDialog(); break;
       case 'seed': seedDemo(); break;
-        case 'heat-day': S.heatDay = S.heatDay === el.dataset.value ? null : el.dataset.value; render(); break;
-        case 'water-add': waterSet({ cups: ((waterRow(ymd(new Date())) || {}).cups || 0) + 1 }); render(); break;
-        case 'water-sub': waterSet({ cups: Math.max(0, ((waterRow(ymd(new Date())) || {}).cups || 0) - 1) }); render(); break;
+        case 'heat-day': S.heatDay = S.heatDay === el.dataset.value ? null : el.dataset.value; if (!patchHeat()) render(); break;
+        case 'water-add': waterSet({ cups: ((waterRow(ymd(new Date())) || {}).cups || 0) + 1 }); patchWater(a); break;
+        case 'water-sub': waterSet({ cups: Math.max(0, ((waterRow(ymd(new Date())) || {}).cups || 0) - 1) }); patchWater(a); break;
         case 'set-density': saveDensity(el.dataset.value); applyDensity(); render(); appearanceDialog(); break;
         case 'pick-color': {
           const form = el.closest('form');
@@ -3191,6 +3213,8 @@
 
   /* ---------- relógio (1 vez por segundo) ---------- */
   function tick() {
+    if (PM.running && Date.now() >= PM.endsAt) { pomoComplete(); return; }
+    if (document.hidden || (!PM.running && !S.tasks.some((t) => t.timer_started_at))) return;
     document.querySelectorAll('[data-elapsed]').forEach((el) => {
       const t = getTask(el.dataset.elapsed);
       if (t) el.textContent = fmtDur(elapsed(t));

@@ -75,6 +75,21 @@
   /* ---------- fila de escrita (só na nuvem) ---------- */
   let qUser = null, queue = [], seq = 0, running = false, offline = false, retryTimer = 0;
   const waiters = new Map();
+  // Última versão de cada linha que o servidor confirmou: com ela, uma edição envia só os campos que mudaram
+  // (assim dois aparelhos abertos não apagam a alteração um do outro em campos diferentes).
+  const synced = new Map();
+  const sKey = (table, id) => `${table}:${id}`;
+  function rememberAll(data) {
+    synced.clear();
+    Object.keys(data).forEach((table) => { if (Array.isArray(data[table])) data[table].forEach((r) => { if (r && r.id) synced.set(sKey(table, r.id), JSON.stringify(r)); }); });
+  }
+  function diff(table, row) {
+    const base = synced.get(sKey(table, row.id));
+    if (!base) return null; // linha nova (ou desconhecida): vai inteira
+    const old = JSON.parse(base), patch = {};
+    Object.keys(row).forEach((k) => { if (JSON.stringify(row[k]) !== JSON.stringify(old[k])) patch[k] = row[k]; });
+    return patch;
+  }
   const syncCbs = [], errorCbs = [];
   const qKey = () => `taskhub:queue:${qUser || 'anon'}`;
   function qRead() {
@@ -129,13 +144,21 @@
     const e = batch[0];
     let res;
     try {
-      if (e.op === 'save') res = await sb.from(e.table).upsert(batch.length > 1 ? batch.map((x) => x.row) : e.row);
+      const patch = e.op === 'save' && batch.length === 1 ? diff(e.table, e.row) : null;
+      if (patch && !Object.keys(patch).length) res = {}; // nada mudou de fato
+      else if (patch) res = await sb.from(e.table).update(patch).eq('id', e.row.id);
+      else if (e.op === 'save') res = await sb.from(e.table).upsert(batch.length > 1 ? batch.map((x) => x.row) : e.row);
       else if (e.op === 'remove') res = await sb.from(e.table).delete().eq('id', e.id);
       else res = await sb.from('activity').update({ project_id: e.project }).eq('task_id', e.task);
     } catch (err) {
       res = { error: err, status: 0 };
     }
-    return res.error ? { error: res.error, net: isNet(res) } : {};
+    if (res.error) return { error: res.error, net: isNet(res) };
+    batch.forEach((x) => {
+      if (x.op === 'save') synced.set(sKey(x.table, x.row.id), JSON.stringify(x.row));
+      else if (x.op === 'remove') synced.delete(sKey(x.table, x.id));
+    });
+    return {};
   }
   async function pump() {
     if (running || !sb) return;
@@ -251,12 +274,14 @@
       let data;
       try {
         data = await this.fetchAll();
+        rememberAll(data);
         try { localStorage.setItem(snapKey, JSON.stringify(data)); } catch (e) {} // cheio: segue sem cópia
       } catch (err) {
         let snap = null;
         try { snap = JSON.parse(localStorage.getItem(snapKey) || 'null'); } catch (e) {}
         if (!snap || !isNet({ error: err, status: err && err.status })) throw err;
         data = Object.assign(empty(), snap, { _stale: true });
+        synced.clear(); // cópia pode estar velha: envia linhas inteiras até o próximo carregamento
       }
       // Alterações ainda na fila valem por cima do que veio do servidor.
       return applyQueue(data);
