@@ -1827,12 +1827,24 @@
 
   /* ---------- painel da tarefa ---------- */
   // Link do Google Agenda (evento de dia inteiro no prazo). Não precisa de login nem de chave.
+  // Recorrente: começa na próxima ocorrência e repete na mesma frequência (RRULE).
+  const RR_DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  function rrule(rec) {
+    let r;
+    if (rec.freq === 'weekdays') r = 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR';
+    else if (rec.freq === 'weekly') r = `FREQ=WEEKLY;BYDAY=${(rec.days && rec.days.length ? rec.days : [0]).map((d) => RR_DAYS[d]).join(',')}`;
+    else if (rec.freq === 'monthly') r = (rec.day || 1) >= 31 ? 'FREQ=MONTHLY;BYMONTHDAY=-1' : `FREQ=MONTHLY;BYMONTHDAY=${rec.day || 1}`;
+    else r = `FREQ=DAILY;INTERVAL=${Math.max(1, rec.interval || 1)}`;
+    if (rec.until) r += `;UNTIL=${rec.until.replace(/-/g, '')}`;
+    return 'RRULE:' + r;
+  }
   function gcalUrl(t) {
-    const d = parseYMD(t.due_date);
+    const d = parseYMD(t.recurrence ? t.recur_next : t.due_date);
     const f = (x) => ymd(x).replace(/-/g, '');
     const p = getProject(t.project_id);
     const details = [t.description, p ? `Projeto: ${p.name}` : ''].filter(Boolean).join('\n\n').slice(0, 1200);
     const q = new URLSearchParams({ action: 'TEMPLATE', text: t.title, dates: `${f(d)}/${f(addDays(d, 1))}`, details });
+    if (t.recurrence) q.set('recur', rrule(t.recurrence));
     return 'https://calendar.google.com/calendar/render?' + q.toString();
   }
   const SEC = { details: true, checklist: true, links: false, history: false };
@@ -1849,7 +1861,8 @@
     const details = `${tpl ? `<div class="field"><span class="lbl">Repetição</span><div class="recur-box">${recurFields(t.recurrence)}</div></div>
         <div class="field"><label for="d-next">Próxima tarefa gerada em</label>
           <div style="display:flex;gap:8px"><input class="input" type="date" id="d-next" value="${esc(t.recur_next || '')}" ${t.recurrence.paused ? 'disabled' : ''}>
-          <button type="button" class="btn" data-action="recur-pause">${t.recurrence.paused ? 'Retomar' : 'Pausar'}</button></div></div>` : ''}
+          <button type="button" class="btn" data-action="recur-pause">${t.recurrence.paused ? 'Retomar' : 'Pausar'}</button></div>
+          ${t.recur_next && !t.recurrence.paused ? `<button type="button" class="btn gcal" style="margin:8px 0 0" data-action="add-gcal">${icon('calendar', 15)}Adicionar ao Google Agenda (repetindo)</button>` : ''}</div>` : ''}
       ${!tpl && t.status === 'done' ? `<div class="field"><label for="d-done">Concluída em</label>
         <div style="display:flex;gap:8px"><input class="input" type="date" id="d-done" data-task="${t.id}" value="${ymd(new Date(t.completed_at || Date.now()))}" max="${ymd(new Date())}">
         <button type="button" class="btn" data-action="done-yesterday">Ontem</button></div></div>` : ''}
@@ -2495,7 +2508,7 @@
       case 'move-to': if (getTask(id)) moveTask(id, el.dataset.value, null); break;
       case 'sheet-delete': { const t = getTask(id); if (t) { deleteTask(t); render(); } break; }
       case 'toggle-sec': SEC[el.dataset.value] = !SEC[el.dataset.value]; refreshDrawer(); break;
-      case 'add-gcal': { const t = getTask(drawerId); if (t && t.due_date) window.open(gcalUrl(t), '_blank', 'noopener'); break; }
+      case 'add-gcal': { const t = getTask(drawerId); if (t && (t.recurrence ? t.recur_next : t.due_date)) window.open(gcalUrl(t), '_blank', 'noopener'); break; }
       case 'pomo-full': setPomoFull(!pomoFull); break;
       case 'close-overlay': closeOverlay(); break;
       case 'close-overlay-bg': if (e.target === el) closeOverlay(); break;
@@ -2593,13 +2606,14 @@
       if (rec.freq === 'weekly' && !rec.days.length) rec.days = [parseYMD(start).getDay()];
       if (rec.until && rec.until < start) { toast('A data final precisa ser depois do início', 'error'); return; }
       const src = getTask(String(f.get('from') || ''));
-      createTemplate(form.dataset.id, {
+      const tpl = createTemplate(form.dataset.id, {
         title, priority: Number(f.get('priority')), rec, start,
         extra: src && !src.recurrence ? { description: src.description, labels: [...src.labels], checklist: src.checklist.map((c) => ({ id: uid(), text: c.text, done: false })), links: src.links.map((l) => ({ ...l, id: uid() })) } : null
       });
       runRecurrences();
       closeOverlay();
       render();
+      if (tpl.recur_next) openDrawer(tpl.id);
       toast('Recorrência criada');
     } else if (kind === 'finance') {
       finSubmit(form);
