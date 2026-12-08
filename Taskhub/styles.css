@@ -1270,3 +1270,15 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
   .proj-head h1 { font-size: 21px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .ms-list > .ms-wrap { flex: 0 0 auto; width: min(72vw, 260px); scroll-snap-align: start; }
 }
+
+/* v39: relatório de tempo e lembrete de backup */
+.time-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.time-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.time-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+.time-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.time-list .progress { grid-column: 1 / -1; }
+.backup-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
+.backup-note .r { display: flex; gap: 8px; }
+.ms-list .ms-wrap > .ms { flex: 1 1 auto; }
+.time-tools .select { width: auto; flex: 0 1 280px; }
+@media (max-width: 360px) { .proj-head h1 { -webkit-line-clamp: 3; } }

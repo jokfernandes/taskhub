@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'v38'; // mesmo número do CACHE no sw.js
+  const VERSION = 'v39'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -635,7 +635,7 @@
         return `<div class="ms-wrap"><button type="button" class="ms ${on ? 'on' : ''}" data-action="${s.total ? 'filter-milestone' : 'edit-milestone'}" data-id="${m.id}"${s.total ? ` aria-pressed="${on}"` : ''}><span class="ms-title">${esc(m.title)}</span>
           ${s.total ? `<span class="progress-row" style="margin:0"><span class="progress"><i style="width:${s.pct}%"></i></span><small>${s.done}/${s.total}</small></span>` : '<small class="ms-none">Sem tarefas ligadas</small>'}
           ${m.due_date ? `<span class="due ${late ? 'overdue' : ''}">${icon('calendar', 13)}${shortDate(m.due_date)}</span>` : ''}</button>
-          <button type="button" class="icon-btn sm ms-edit" data-action="edit-milestone" data-id="${m.id}" aria-label="Editar marco ${esc(m.title)}">${icon('edit', 14)}</button></div>`;
+          ${s.total ? `<button type="button" class="icon-btn sm ms-edit" data-action="edit-milestone" data-id="${m.id}" aria-label="Editar marco ${esc(m.title)}">${icon('edit', 14)}</button>` : ''}</div>`;
       }).join('')}</div>` : ''}</div>`;
   }
   function milestoneDialog(projectId, m) {
@@ -704,7 +704,6 @@
     const stale = live.filter((t) => t.status !== 'done' && !t.timer_started_at && Date.now() - Date.parse(t.updated_at) > 7 * DAY_MS).sort((a, b) => a.updated_at.localeCompare(b.updated_at));
     const waiting = live.filter((t) => t.status === 'waiting' || t.status === 'approval');
     const late = live.filter((t) => { const d = dueInfo(t); return d && d.overdue; });
-    const secs = done.reduce((n, t) => n + (t.time_spent || 0), 0);
     const block = (title, items, empty) => `<section class="card" style="margin-top:14px"><h2>${title} <small>${items.length}</small></h2>
       ${items.length ? `<div class="list">${items.map((t) => taskRow(t, 'proj')).join('')}</div>` : `<div class="empty sm"><p>${empty}</p></div>`}</section>`;
     return `<div class="page-head"><div><h1>Revisão semanal</h1><p class="sub">${shortDate(ymd(from))} a ${shortDate(ymd(new Date()))}</p></div></div>
@@ -718,7 +717,7 @@
       ${block('Paradas', stale, 'Nada parado. Bom trabalho.')}
       ${block('Aguardando e em aprovação', waiting, 'Nenhuma tarefa esperando alguém.')}
       ${block('Atrasadas', late, 'Nada atrasado.')}
-      ${secs >= 60 ? `<p class="sub" style="margin-top:14px">Tempo registrado nas concluídas: ${fmtDur(secs)}</p>` : ''}`;
+      ${timeReport()}`;
   }
 
   async function exportBackup() {
@@ -728,7 +727,50 @@
     link.download = `taskhub-backup-${ymd(new Date())}.json`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    if (!partial) lsSet('taskhub:lastbackup', Date.now());
+    if (S.route.view === 'home') render();
     toast(partial ? 'Sem conexão: o backup saiu só com o histórico recente.' : 'Backup exportado', partial ? 'error' : '');
+  }
+
+  // Tempo por projeto: o app guarda o total de cada tarefa, então o período é o da conclusão.
+  const TIME_PERIODS = [['month', 'Concluídas este mês'], ['last', 'Concluídas no mês passado'], ['all', 'Tudo, com as abertas']];
+  function timeTasks() {
+    const per = S.timePeriod || 'month', now = new Date();
+    const key = monthKey(per === 'last' ? new Date(now.getFullYear(), now.getMonth() - 1, 1) : now);
+    return realTasks().filter((t) => elapsed(t) >= 60 && getProject(t.project_id)
+      && (per === 'all' || (t.status === 'done' && t.completed_at && monthKey(new Date(t.completed_at)) === key)));
+  }
+  const hours = (sec) => `${Math.floor(sec / 3600)}h ${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}min`;
+  function timeReport() {
+    const ts = timeTasks(), by = new Map();
+    ts.forEach((t) => by.set(t.project_id, (by.get(t.project_id) || 0) + elapsed(t)));
+    const rows = [...by].sort((a, b) => b[1] - a[1]), total = rows.reduce((n, r) => n + r[1], 0), max = rows.length ? rows[0][1] : 1;
+    return `<section class="card time-rep" style="margin-top:14px"><h2>Tempo por projeto <small>${hours(total)}</small></h2>
+      <div class="time-tools"><select class="select" id="time-period" aria-label="Período do relatório">${TIME_PERIODS.map(([k, l]) => `<option value="${k}" ${(S.timePeriod || 'month') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <button type="button" class="btn" data-action="time-csv" ${ts.length ? '' : 'disabled'}>${icon('download', 15)}Exportar CSV</button></div>
+      ${rows.length ? `<ul class="time-list">${rows.map(([pid, sec]) => { const p = getProject(pid); return `<li><span class="time-name">${esc(p.emoji)} ${esc(pathName(p))}</span><b>${hours(sec)}</b><span class="progress"><i style="width:${Math.round((sec / max) * 100)}%"></i></span></li>`; }).join('')}</ul>`
+        : '<div class="empty sm"><p>Nenhum tempo registrado neste período. Use o cronômetro das tarefas.</p></div>'}</section>`;
+  }
+  function timeCsv() {
+    // Aspas em tudo e apóstrofo antes de =, +, - e @ para a planilha não tratar como fórmula.
+    const cell = (v) => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+    const rows = [['Projeto', 'Tarefa', 'Status', 'Concluída em', 'Horas'], ...timeTasks().map((t) => [pathName(getProject(t.project_id)), t.title, STATUS[t.status],
+      t.status === 'done' && t.completed_at ? new Date(t.completed_at).toLocaleDateString('pt-BR') : '', (elapsed(t) / 3600).toFixed(2).replace('.', ',')])];
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    link.download = `taskhub-tempo-${ymd(new Date())}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  // Lembrete de backup: depois de 30 dias (ou se nunca foi feito e já há bastante coisa).
+  const lsNum = (k) => { try { return Number(localStorage.getItem(k)) || 0; } catch (e) { return 0; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) {} };
+  function backupReminder() {
+    const last = lsNum('taskhub:lastbackup'), days = Math.floor((Date.now() - last) / DAY_MS);
+    if (Date.now() < lsNum('taskhub:backupsnooze') || (last ? days < 30 : realTasks().length < 10)) return '';
+    return `<div class="card backup-note" role="note"><span>${last ? `Seu último backup foi há ${days} dias.` : 'Você ainda não fez backup neste aparelho.'}</span>
+      <span class="r"><button type="button" class="btn ghost" data-action="backup-later">Depois</button><button type="button" class="btn" data-action="export">${icon('download', 15)}Exportar backup</button></span></div>`;
   }
 
   // Importar backup (junta com o que existe; nada é apagado)
@@ -1513,6 +1555,7 @@
       <div class="page-head"><div><h1>${greet}</h1><p class="sub">${date}</p></div>
         <div class="ph-acts"><button type="button" class="btn ${edit ? 'primary' : ''}" data-action="home-edit" aria-pressed="${edit}" aria-label="${edit ? 'Concluir edição da visão geral' : 'Editar visão geral'}">${icon(edit ? 'check' : 'sliders', 16)}<span class="btn-lbl">${edit ? 'Concluir' : 'Editar'}</span></button>
           <button class="btn primary" data-action="focus-quick">${icon('plus', 16)}Nova tarefa</button></div></div>
+      ${edit ? '' : backupReminder()}
       <div class="home-blocks ${edit ? 'is-editing' : ''}" id="home-blocks">${edit ? `<div class="home-edit-bar" role="region" aria-label="Edição da visão geral"><p id="hb-help"><span class="hb-help-long">Arraste pela alça para mover e puxe a borda direita ou de baixo para mudar o tamanho. Pelo teclado, na alça: setas movem e Shift com setas redimensiona.</span><span class="hb-help-short">Arraste pela alça ou use as setas e o olho.</span></p><div class="r"><button type="button" class="btn ghost" data-action="home-reset">Restaurar padrão</button><button type="button" class="btn primary" data-action="home-edit">Concluir</button></div></div>` : ''}${order.map(cell).join('')}</div>`;
   }
   function projCard(p) {
@@ -1644,7 +1687,7 @@
       </div>
       ${tab !== 'activity' ? `<form class="quick" data-form="quick-add" autocomplete="off">
         <span class="plus">${icon('plus', 18)}</span>
-        <input id="quick" placeholder="Adicionar tarefa" aria-label="Adicionar tarefa">
+        <input id="quick" placeholder="Adicionar tarefa (ex.: Carrossel amanhã !4 #social)" aria-label="Adicionar tarefa">
         <button type="button" class="btn ghost" data-action="new-recurring" data-id="${p.id}">${icon('repeat', 15)}Recorrente</button>
         <kbd>N</kbd></form>` : ''}
       <div id="tasks-area">${tasksArea(p)}</div>`;
@@ -1793,6 +1836,7 @@
           <label class="field-in"><span class="lbl">Prioridade</span><select class="select" name="priority" aria-label="Prioridade">${[1, 2, 3, 4, 5].map((k) => `<option value="${k}" ${k === 3 ? 'selected' : ''}>${PRIO[k]}</option>`).join('')}</select></label>
         </div>
         ${quickDue('')}
+        <small class="hint">Atalhos no fim do título: hoje, sexta, 12/12, !1 a !5, #etiqueta.</small>
         <button class="btn primary block" type="submit">Criar tarefa</button>
         <button type="button" class="btn ghost block" data-action="sheet-recurring">${icon('repeat', 15)}Tornar recorrente</button>
       </form></div></div>`;
@@ -2204,6 +2248,38 @@
     render();
   }
 
+  /* ---------- adição rápida: "Carrossel amanhã !4 #social" ---------- */
+  const WEEKDAYS = { domingo: 0, segunda: 1, terca: 2, quarta: 3, quinta: 4, sexta: 5, sabado: 6 };
+  // Só lê atalhos no fim do texto, para não mexer em palavras que fazem parte do título.
+  function parseQuick(raw) {
+    const words = String(raw).trim().split(/\s+/), out = { labels: [] };
+    while (words.length > 1) {
+      const w = words[words.length - 1], low = fold(w), before = fold(words[words.length - 2]);
+      let m, due = null;
+      if (/^![1-5]$/.test(w) && !out.priority) out.priority = Number(w[1]);
+      else if (/^#\p{L}[\p{L}\p{N}_-]*$/u.test(w)) { const l = w.slice(1, 25); if (!out.labels.includes(l)) out.labels.unshift(l); }
+      else {
+        const today = startOfDay(new Date()), dayWord = !['a', 'da', 'de', 'do', 'na', 'no'].includes(before);
+        if (low === 'hoje' && dayWord) due = today;
+        else if (low === 'amanha' && dayWord) due = addDays(today, 1);
+        else if (Object.prototype.hasOwnProperty.call(WEEKDAYS, low) && dayWord) due = addDays(today, ((WEEKDAYS[low] - today.getDay() + 6) % 7) + 1);
+        else if ((m = /^(\d{1,2})\/(\d{1,2})$/.exec(w))) {
+          const d = new Date(today.getFullYear(), m[2] - 1, +m[1]);
+          if (d.getMonth() === m[2] - 1) { if (d < today) d.setFullYear(d.getFullYear() + 1); due = d; }
+        }
+        if (!due || out.due_date) break;
+        out.due_date = ymd(due);
+      }
+      words.pop();
+    }
+    out.title = words.join(' ');
+    return out;
+  }
+  function quickSummary(q) {
+    const parts = [q.due_date ? `prazo ${shortDate(q.due_date)}` : '', q.priority ? `prioridade ${PRIO[q.priority].toLowerCase()}` : '', ...q.labels.map((l) => `#${l}`)].filter(Boolean);
+    return parts.length ? `Tarefa criada · ${parts.join(' · ')}` : '';
+  }
+
   /* ---------- eventos ---------- */
   function addLabel(t, raw) {
     const v = raw.trim().replace(/,+$/, '').slice(0, 24);
@@ -2560,6 +2636,8 @@
       }
       case 'water-edit': S.waterEdit = !S.waterEdit; render(); break;
       case 'toggle-filters': { S.filtersOpen = !S.filtersOpen; const tl = document.querySelector('.tools'); if (tl) tl.classList.toggle('open', S.filtersOpen); el.setAttribute('aria-expanded', String(S.filtersOpen)); break; }
+      case 'time-csv': timeCsv(); break;
+      case 'backup-later': lsSet('taskhub:backupsnooze', Date.now() + 7 * DAY_MS); render(); break;
       case 'board-done-more': { S.boardDoneAll = !S.boardDoneAll; renderTasksArea(); const b = document.querySelector('[data-action="board-done-more"]'); if (b) b.focus({ preventScroll: true }); break; }
       case 'filter-milestone': {
         S.filters.ms = S.filters.ms === id ? 'all' : id;
@@ -2639,10 +2717,13 @@
       const title = input.value.trim();
       const p = getProject(S.route.id);
       if (!title || !p) return;
-      createTask(p.id, title);
+      const { title: name, ...extra } = parseQuick(title);
+      createTask(p.id, name, extra);
       input.value = '';
       render();
       document.getElementById('quick').focus();
+      const msg = quickSummary({ ...extra });
+      if (msg) toast(msg);
     } else if (kind === 'project') {
       const f = new FormData(form);
       const name = String(f.get('name')).trim();
@@ -2721,10 +2802,11 @@
       const title = String(f.get('title')).trim();
       const p = getProject(String(f.get('project')));
       if (!title || !p) return;
-      createTask(p.id, title, { priority: Number(f.get('priority')) || 3, due_date: String(f.get('due')) || null });
+      const q = parseQuick(title), due = q.due_date || String(f.get('due')) || null, priority = q.priority || Number(f.get('priority')) || 3;
+      createTask(p.id, q.title, { priority, due_date: due, labels: q.labels });
       closeOverlay();
       render();
-      toast('Tarefa criada');
+      toast(quickSummary(q) || 'Tarefa criada');
     } else if (kind === 'auth') {
       const f = new FormData(form);
       const email = String(f.get('email') || '').trim();
@@ -2809,6 +2891,7 @@
     }
     if (ds.fin === 'status' || ds.fin === 'sort') { S.finF[ds.fin] = el.value; render(); return; }
     if (el.id === 'accent-custom') { appearanceDialog(); return; }
+    if (el.id === 'time-period') { S.timePeriod = el.value; render(); const s = document.getElementById('time-period'); if (s) s.focus({ preventScroll: true }); return; }
     if (el.id === 'pj-kind') { const g = el.value === 'group', w = document.getElementById('pj-parent-wrap'), sl = document.getElementById('pj-parent'); if (w) w.hidden = g; if (sl) sl.disabled = g; return; }
     if (el.id === 'water-goal') { waterSet({ goal: clamp(parseInt(el.value, 10) || waterGoal(), 1, 30) }); render(); return; }
     if (el.id === 'sheet-due') {
