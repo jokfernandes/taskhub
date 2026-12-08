@@ -2,6 +2,7 @@
 (function () {
   'use strict';
 
+  const VERSION = 'v37'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -738,10 +739,9 @@
   }
   async function runImport(set) {
     closeOverlay();
+    toast('Importando backup…');
     for (const table of Object.keys(set)) {
-      for (const row of set[table]) {
-        try { await Store.save(table, row); } catch (e) { console.error(e); toast('Falha ao importar. Importação interrompida.', 'error'); return; }
-      }
+      try { await Store.saveMany(table, set[table]); } catch (e) { console.error(e); toast('Falha ao importar. Importação interrompida.', 'error'); return; }
     }
     await loadData();
     runRecurrences();
@@ -1100,6 +1100,15 @@
       });
     } catch (e) {}
   }
+  // No Android o aviso só funciona pelo service worker; nos outros, o construtor serve de reserva.
+  async function notify(body) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    try {
+      const reg = 'serviceWorker' in navigator && (await navigator.serviceWorker.getRegistration());
+      if (reg && reg.showNotification) await reg.showNotification(APP_NAME, { body, icon: 'icons/icon-192.png', tag: 'pomodoro' });
+      else new Notification(APP_NAME, { body });
+    } catch (e) {}
+  }
   function pomoComplete() {
     const was = PM.mode;
     if (was === 'focus') {
@@ -1119,7 +1128,7 @@
     beep();
     const msg = was === 'focus' ? `Foco concluído. Hora da ${MODE_LABEL[PM.mode].toLowerCase()}.` : 'Pausa concluída. Vamos focar?';
     toast(msg);
-    if ('Notification' in window && Notification.permission === 'granted') { try { new Notification(APP_NAME, { body: msg }); } catch (e) {} }
+    notify(msg);
     render();
   }
   function updatePomoLive() {
@@ -1295,6 +1304,7 @@
         <div class="swatches">${ACCENTS.map(sw).join('')}
           <label class="sw custom ${customOn ? 'on' : ''}" title="Cor personalizada"><input type="color" id="accent-custom" value="${customOn ? cur.custom : '#0a84ff'}" aria-label="Cor personalizada"></label></div>
         <div class="sw-names">Padrão: a cor do tema. A escolha vale só neste aparelho.</div></div>
+      <div class="note">${esc(APP_NAME)} ${VERSION}</div>
       <div class="acts"><button type="button" class="btn ghost" data-action="reset-appearance">Restaurar padrão</button><div class="r"><button type="button" class="btn primary" data-action="close-overlay">Pronto</button></div></div>
     </div></div>`;
   }
@@ -1852,7 +1862,8 @@
     let r;
     if (rec.freq === 'weekdays') r = 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR';
     else if (rec.freq === 'weekly') r = `FREQ=WEEKLY;BYDAY=${(rec.days && rec.days.length ? rec.days : [0]).map((d) => RR_DAYS[d]).join(',')}`;
-    else if (rec.freq === 'monthly') r = (rec.day || 1) >= 31 ? 'FREQ=MONTHLY;BYMONTHDAY=-1' : `FREQ=MONTHLY;BYMONTHDAY=${rec.day || 1}`;
+    // Dias 29 e 30: o último que existir no mês (fevereiro não é pulado, igual ao app).
+    else if (rec.freq === 'monthly') r = (rec.day || 1) >= 31 ? 'FREQ=MONTHLY;BYMONTHDAY=-1' : rec.day >= 29 ? `FREQ=MONTHLY;BYMONTHDAY=${rec.day === 29 ? '28,29' : '28,29,30'};BYSETPOS=-1` : `FREQ=MONTHLY;BYMONTHDAY=${rec.day || 1}`;
     else r = `FREQ=DAILY;INTERVAL=${Math.max(1, rec.interval || 1)}`;
     if (rec.until) r += `;UNTIL=${rec.until.replace(/-/g, '')}`;
     return 'RRULE:' + r;
@@ -2125,6 +2136,15 @@
     el.textContent = text;
     box.appendChild(el);
     setTimeout(() => el.remove(), 3600);
+  }
+
+  function updateToast() {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.setAttribute('role', 'status');
+    el.innerHTML = 'Nova versão pronta · <button type="button" class="toast-undo">Atualizar</button>';
+    el.querySelector('button').addEventListener('click', () => { flushUndo(); location.reload(); });
+    document.getElementById('toasts').appendChild(el);
   }
 
   /* ---------- exemplos ---------- */
@@ -2722,6 +2742,18 @@
     }
   });
   document.addEventListener('focusin', (e) => { if (e.target.id === 'pj-emoji') e.target.select(); });
+  // Descrição: salva 1 s depois de parar de digitar (o celular pode fechar o app sem avisar).
+  let descTimer = 0, descSave = null;
+  const flushDesc = () => { clearTimeout(descTimer); if (descSave) descSave(); };
+  document.addEventListener('input', (e) => {
+    const el = e.target, t = el.id === 'd-desc' && drawerId && getTask(drawerId);
+    if (!t) return;
+    clearTimeout(descTimer);
+    descSave = () => { descSave = null; if (getTask(t.id) === t && t.description !== el.value) updateTask(t, { description: el.value }); };
+    descTimer = setTimeout(flushDesc, 1000);
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushDesc(); });
+  window.addEventListener('pagehide', flushDesc);
   document.addEventListener('change', (e) => {
     const el = e.target;
     const ds = el.dataset || {};
@@ -4187,15 +4219,22 @@
     runRecurrences();
     render();
   });
-  setInterval(async () => {
-    if (document.hidden || overlay.firstElementChild || dragId) return;
-    if (Store.mode === 'cloud') {
-      if (!S.user) return;
+  // Só recarrega quando não há nada em curso (janela aberta, arrasto, "Desfazer" ou envio pendente).
+  const busy = () => !!(overlay.firstElementChild || dragId || pendingUndo.size || Store.pending() || S.homeEdit || reorderMode);
+  let refreshing = false;
+  async function refreshData() {
+    if (refreshing || document.hidden || busy() || Store.mode !== 'cloud' || !S.user) return;
+    refreshing = true;
+    try {
       await loadData(); // confere o servidor antes de gerar recorrências
-      if (overlay.firstElementChild || dragId) return;
-      runRecurrences();
-      render();
-    } else if (runRecurrences()) render();
+      if (!overlay.firstElementChild && !dragId) { runRecurrences(); render(); }
+    } finally { refreshing = false; }
+  }
+  // Alternar entre janelas não muda a visibilidade: atualiza também ao focar.
+  window.addEventListener('focus', () => { if (Date.now() - lastSync > 15000) refreshData(); });
+  setInterval(() => {
+    if (Store.mode === 'cloud') refreshData();
+    else if (!document.hidden && !busy() && runRecurrences()) render();
   }, 10 * 60 * 1000);
   window.matchMedia && matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (ev) => {
     let stored = null;
@@ -4229,6 +4268,11 @@
   boot();
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    const hadWorker = !!navigator.serviceWorker.controller; // na primeira visita não há o que avisar
+    let warned = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadWorker && !warned) { warned = true; updateToast(); } });
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(() => {});
   }
 })();

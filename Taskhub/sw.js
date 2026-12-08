@@ -1,6 +1,6 @@
 // Service worker: a página vem da rede (com reserva no cache); os demais arquivos abrem do cache
 // na hora e são atualizados em segundo plano. Subir CACHE a cada versão publicada.
-const CACHE = 'taskhub-v36';
+const CACHE = 'taskhub-v37';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './store.js', './config.js', './vendor/supabase.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (e) => {
@@ -39,4 +39,10 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith(req.mode === 'navigate' ? netFirst(req) : cacheFirst(req));
+});
+
+// Tocar no aviso do Pomodoro traz o app para a frente.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => (list[0] ? list[0].focus() : self.clients.openWindow('./'))));
 });

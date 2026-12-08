@@ -112,14 +112,15 @@
     if (queue.length) pump();
   }
   const keyOf = (e) => (e.op === 'move' ? `move:${e.task}` : `${e.table}:${e.op === 'save' ? e.row.id : e.id}`);
-  function enqueue(e) {
-    e.seq = ++seq;
-    e.k = keyOf(e);
+  function enqueue(entries) {
+    const list = [].concat(entries);
+    list.forEach((e) => { e.seq = ++seq; e.k = keyOf(e); });
     // Uma alteração nova na mesma linha substitui a antiga que ainda não saiu.
-    queue = queue.filter((x) => x.k !== e.k || x.flight);
-    queue.push(e);
+    const keys = new Set(list.map((e) => e.k));
+    queue = queue.filter((x) => !keys.has(x.k) || x.flight);
+    queue.push(...list);
     qWrite();
-    const done = new Promise((res, rej) => waiters.set(e.seq, { res, rej }));
+    const done = Promise.all(list.map((e) => new Promise((res, rej) => waiters.set(e.seq, { res, rej }))));
     pump();
     return done;
   }
@@ -311,6 +312,18 @@
         return;
       }
       return enqueue({ op: 'save', table, row: JSON.parse(JSON.stringify(row)) });
+    },
+
+    // Várias linhas de uma vez (importar backup): grava e envia em lotes.
+    async saveMany(table, rows) {
+      if (!rows.length) return;
+      if (!sb) {
+        const data = local.read();
+        rows.forEach((r) => upsertInto(data, table, r));
+        local.write(data);
+        return;
+      }
+      return enqueue(rows.map((row) => ({ op: 'save', table, row: JSON.parse(JSON.stringify(row)) })));
     },
 
     // Cria só se a linha ainda não existir (usado pelo que é gerado sozinho, como as recorrências).
