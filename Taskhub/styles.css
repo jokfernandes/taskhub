@@ -1279,6 +1279,6 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 .time-list .progress { grid-column: 1 / -1; }
 .backup-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
 .backup-note .r { display: flex; gap: 8px; }
-.ms-list .ms-wrap > .ms { flex: 1 1 auto; }
+.ms-wrap > .ms-edit { position: absolute; }
 .time-tools .select { width: auto; flex: 0 1 280px; }
 @media (max-width: 360px) { .proj-head h1 { -webkit-line-clamp: 3; } }
