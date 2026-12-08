@@ -165,7 +165,7 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -0.022em; }
 .stat b { display: block; font-size: 34px; line-height: 1; font-weight: 650; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
 .stat span { display: block; margin-top: 8px; font-size: 13px; color: var(--text-2); }
 .stat.hero, :root[data-theme="light"] .stat.hero { background: var(--accent); border-color: transparent; color: var(--accent-ink); box-shadow: none; }
-.stat.hero span { color: color-mix(in srgb, var(--accent-ink) 70%, transparent); }
+.stat.hero span { color: color-mix(in srgb, var(--accent-ink) 85%, transparent); }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
 .section-title { font-size: 20px; margin: 30px 0 12px; display: flex; align-items: center; justify-content: space-between; }
 
@@ -727,7 +727,7 @@ html, body { overflow-x: clip; }
   .board-tabs button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); font-weight: 520; font-size: 14px; color: var(--text-2); }
   .board-tabs button span { font-size: 12px; color: var(--text-3); }
   .board-tabs button.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
-  .board-tabs button.on span { color: color-mix(in srgb, var(--accent-ink) 70%, transparent); }
+  .board-tabs button.on span { color: color-mix(in srgb, var(--accent-ink) 85%, transparent); }
   .board { display: block; margin: 0; padding: 0; overflow: visible; }
   .col { display: none; min-height: 0; }
   .col.on { display: block; }
@@ -766,7 +766,7 @@ html, body { overflow-x: clip; }
   .board-tabs button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); font-weight: 520; font-size: 14px; color: var(--text-2); }
   .board-tabs button span { font-size: 12px; color: var(--text-3); }
   .board-tabs button.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
-  .board-tabs button.on span { color: color-mix(in srgb, var(--accent-ink) 70%, transparent); }
+  .board-tabs button.on span { color: color-mix(in srgb, var(--accent-ink) 85%, transparent); }
   .board { display: block; overflow: visible; }
   .col { display: none; min-height: 0; }
   .col.on { display: block; }
@@ -832,7 +832,7 @@ html, body { overflow-x: clip; }
 .fin-card b { font-size: 26px; line-height: 1.1; font-weight: 650; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .fin-card small { font-size: 12.5px; color: var(--text-2); }
 .fin-card.hero, :root[data-theme="light"] .fin-card.hero { background: var(--accent); color: var(--accent-ink); border-color: transparent; box-shadow: none; }
-.fin-card.hero span, .fin-card.hero small { color: color-mix(in srgb, var(--accent-ink) 72%, transparent); }
+.fin-card.hero span, .fin-card.hero small { color: color-mix(in srgb, var(--accent-ink) 85%, transparent); }
 .fin-prog { height: 6px; border-radius: 99px; background: var(--heat0); margin: 10px 0 0; overflow: hidden; }
 .fin-prog i { display: block; height: 100%; border-radius: 99px; background: var(--accent-text); transition: width .3s; }
 .fin-charts .card h2 { margin-bottom: 16px; }
@@ -1252,3 +1252,21 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 
 /* v36: atrasado separado do total do mês */
 .fin-late { display: block; font-style: normal; font-weight: 600; }
+
+/* v38: quadro, marcos, atrasados e título no celular */
+.card-t .card-acts { display: flex; gap: 6px; margin-left: auto; }
+.col-more { display: block; margin: 4px auto; }
+.ms-wrap { position: relative; display: flex; min-width: 0; }
+.ms-wrap > .ms { flex: 1; min-width: 0; }
+.ms-wrap .ms-title { padding-right: 30px; }
+.ms-edit { position: absolute; top: 10px; right: 10px; }
+.ms.on { border-color: var(--accent-text); background: var(--accent-soft); }
+.ms-none { color: var(--text-3); font-size: 13px; }
+.fin-group { display: flex; flex-direction: column; gap: 8px; }
+.fin-group-head { width: 100%; gap: 12px; text-align: left; padding: 10px 14px; color: inherit; font: inherit; cursor: pointer; }
+.fin-group-head .fin-txt { flex: 1; min-width: 0; }
+.fin-group-body { display: flex; flex-direction: column; gap: 8px; padding-left: 16px; }
+@media (max-width: 860px) {
+  .proj-head h1 { font-size: 21px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .ms-list > .ms-wrap { flex: 0 0 auto; width: min(72vw, 260px); scroll-snap-align: start; }
+}

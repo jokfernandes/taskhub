@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'v37'; // mesmo número do CACHE no sw.js
+  const VERSION = 'v38'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -103,6 +103,7 @@
   const STATUS = { todo: 'A fazer', doing: 'Em andamento', waiting: 'Aguardando', approval: 'Em aprovação', done: 'Concluída' };
   const SORTS = { priority: 'Prioridade', due: 'Prazo', created: 'Criação', manual: 'Manual' };
   const COLORS = ['#ff453a', '#ff9f0a', '#ffd60a', '#30d158', '#40c8e0', '#0a84ff', '#bf5af2', '#ff4f79'];
+  const COLOR_NAMES = ['Vermelho', 'Laranja', 'Amarelo', 'Verde', 'Turquesa', 'Azul', 'Roxo', 'Rosa'];
   // Prioridade de 1 (baixa) a 5 (alta). Valores antigos (low/medium/high) são convertidos.
   const normPrio = (v) => clamp(Math.round(typeof v === 'number' ? v : ({ low: 1, medium: 3, high: 5 }[v] || parseInt(v, 10) || 3)), 1, 5);
   const PRIO = { 1: 'Muito baixa', 2: 'Baixa', 3: 'Média', 4: 'Alta', 5: 'Muito alta' };
@@ -139,7 +140,7 @@
     heatDay: null, justDone: null, waterEdit: false, filtersOpen: false, boardTab: 'todo',
     sort: (() => { try { const v = localStorage.getItem('taskhub:sort'); return SORTS[v] ? v : 'priority'; } catch (e) { return 'priority'; } })(),
     route: { view: 'home' },
-    filters: { q: '', priority: 'all' },
+    filters: { q: '', priority: 'all', label: 'all', ms: 'all', due: 'all' },
     showDone: false, sidebarOpen: false, authMode: 'signin', authMsg: null
   };
   const app = document.getElementById('app');
@@ -629,9 +630,12 @@
       ${ms.length ? `<div class="ms-list">${ms.map((m) => {
         const s = msStats(m);
         const late = m.due_date && m.due_date < today && s.pct < 100;
-        return `<button type="button" class="ms" data-action="edit-milestone" data-id="${m.id}"><span class="ms-title">${esc(m.title)}</span>
-          <span class="progress-row" style="margin:0"><span class="progress"><i style="width:${s.pct}%"></i></span><small>${s.done}/${s.total}</small></span>
-          ${m.due_date ? `<span class="due ${late ? 'overdue' : ''}">${icon('calendar', 13)}${shortDate(m.due_date)}</span>` : ''}</button>`;
+        const on = S.filters.ms === m.id;
+        // Com tarefas: tocar filtra a lista. Sem tarefas: abre a edição.
+        return `<div class="ms-wrap"><button type="button" class="ms ${on ? 'on' : ''}" data-action="${s.total ? 'filter-milestone' : 'edit-milestone'}" data-id="${m.id}"${s.total ? ` aria-pressed="${on}"` : ''}><span class="ms-title">${esc(m.title)}</span>
+          ${s.total ? `<span class="progress-row" style="margin:0"><span class="progress"><i style="width:${s.pct}%"></i></span><small>${s.done}/${s.total}</small></span>` : '<small class="ms-none">Sem tarefas ligadas</small>'}
+          ${m.due_date ? `<span class="due ${late ? 'overdue' : ''}">${icon('calendar', 13)}${shortDate(m.due_date)}</span>` : ''}</button>
+          <button type="button" class="icon-btn sm ms-edit" data-action="edit-milestone" data-id="${m.id}" aria-label="Editar marco ${esc(m.title)}">${icon('edit', 14)}</button></div>`;
       }).join('')}</div>` : ''}</div>`;
   }
   function milestoneDialog(projectId, m) {
@@ -900,13 +904,14 @@
   function taskCard(t) {
     const due = dueInfo(t);
     return `<div class="card-t ${t.status === 'done' ? 'done' : ''}" ${dragAttr()} data-card="${t.id}" data-action="open-task" data-id="${t.id}">
-      <div class="row1"><button type="button" class="name" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button>${playBtn(t, 'sm')}<button class="icon-btn sm" data-action="task-menu" data-id="${t.id}" aria-label="Mover ou opções">${icon('more', 16)}</button></div>
+      <div class="row1"><button type="button" class="name" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></div>
       ${clStats(t).total ? `<div class="cl-progress"><i style="width:${Math.round((clStats(t).done / clStats(t).total) * 100)}%"></i></div>` : ''}
       <div class="row2">
         ${prioTag(t.priority)}
         ${t.labels.map((l) => `<span class="label">${esc(l)}</span>`).join('')}
         ${due ? `<span class="due ${due.overdue ? 'overdue' : ''}">${icon('calendar', 13)}${due.label}</span>` : ''}
         ${clChip(t)}${timeChip(t)}
+        <span class="card-acts">${playBtn(t, 'sm')}<button class="icon-btn sm" data-action="task-menu" data-id="${t.id}" aria-label="Mover ou opções">${icon('more', 16)}</button></span>
       </div>
     </div>`;
   }
@@ -1299,7 +1304,7 @@
       <div class="field"><span class="lbl">Temas</span>
         <div class="skins">${SKINS.map((s) => `<button type="button" class="skin ${skinId === s.id ? 'on' : ''}" data-action="set-skin" data-value="${s.id}" style="--s-bg:${s.c[0]};--s-ac:${s.c[1]}" aria-label="Tema ${s.name}"><i></i><span>${s.name}</span></button>`).join('')}</div></div>
       <div class="field"><span class="lbl">Densidade da lista</span>
-        <div class="segmented">${[['comfortable', 'Confortável'], ['compact', 'Compacta']].map(([k, l]) => `<button type="button" class="${density() === k ? 'on' : ''}" data-action="set-density" data-value="${k}">${l}</button>`).join('')}</div></div>
+        <div class="segmented">${[['comfortable', 'Confortável'], ['compact', 'Compacta']].map(([k, l]) => `<button type="button" class="${density() === k ? 'on' : ''}" data-action="set-density" data-value="${k}" aria-pressed="${density() === k}">${l}</button>`).join('')}</div></div>
       <div class="field"><span class="lbl">Cor de destaque</span>
         <div class="swatches">${ACCENTS.map(sw).join('')}
           <label class="sw custom ${customOn ? 'on' : ''}" title="Cor personalizada"><input type="color" id="accent-custom" value="${customOn ? cur.custom : '#0a84ff'}" aria-label="Cor personalizada"></label></div>
@@ -1524,11 +1529,21 @@
   }
 
   const matchQ = (t, q) => !q || t.title.toLowerCase().includes(q) || (t.description || '').toLowerCase().includes(q) || t.labels.some((l) => l.toLowerCase().includes(q));
+  function matchDue(t, v) {
+    if (v === 'all') return true;
+    const d = dueInfo(t);
+    if (v === 'none') return !d;
+    if (!d) return false;
+    return v === 'late' ? d.overdue : v === 'today' ? d.diff === 0 : d.diff >= 0 && d.diff <= 7;
+  }
   function filteredTasks(p) {
     const q = S.filters.q.trim().toLowerCase();
-    return realTasks().filter((t) => t.project_id === p.id && (S.filters.priority === 'all' || String(t.priority) === String(S.filters.priority)) && matchQ(t, q));
+    return realTasks().filter((t) => t.project_id === p.id && (S.filters.priority === 'all' || String(t.priority) === String(S.filters.priority))
+      && (S.filters.label === 'all' || t.labels.includes(S.filters.label))
+      && (S.filters.ms === 'all' || t.milestone_id === S.filters.ms || !S.milestones.some((m) => m.id === S.filters.ms))
+      && matchDue(t, S.filters.due) && matchQ(t, q));
   }
-  const filtersActive = () => !!(S.filters.q.trim() || S.filters.priority !== 'all' || S.sort !== 'priority');
+  const filtersActive = () => !!(S.filters.q.trim() || ['priority', 'label', 'ms', 'due'].some((k) => S.filters[k] !== 'all') || S.sort !== 'priority');
   function updFilterDot() {
     const b = document.querySelector('.filter-btn');
     if (!b) return;
@@ -1561,9 +1576,14 @@
     const cur = STATUS[S.boardTab] ? S.boardTab : 'todo';
     const tabs = `<div class="board-tabs" role="tablist" aria-label="Status">${Object.keys(STATUS).map((s) => `<button type="button" role="tab" aria-selected="${cur === s}" class="${cur === s ? 'on' : ''}" data-action="board-tab" data-value="${s}">${STATUS[s]}<span>${ts.filter((t) => t.status === s).length}</span></button>`).join('')}</div>`;
     return `${tabs}<div class="board">${Object.keys(STATUS).map((s) => {
-      const items = ts.filter((t) => t.status === s).sort((a, b) => a.position - b.position);
-      return `<div class="col ${cur === s ? 'on' : ''}" data-col="${s}"><div class="col-head">${STATUS[s]}<span>${items.length}</span></div>
-        ${items.length ? items.map(taskCard).join('') : `<div class="col-empty">${dragAttr() && !(window.matchMedia && matchMedia('(max-width: 1180px)').matches) ? 'Arraste tarefas para cá' : 'Nenhuma tarefa'}</div>`}</div>`;
+      let items = ts.filter((t) => t.status === s).sort((a, b) => a.position - b.position);
+      const total = items.length;
+      if (s === 'done') {
+        items.sort((a, b) => (b.completed_at || '').localeCompare(a.completed_at || ''));
+        if (!S.boardDoneAll) items = items.slice(0, 10);
+      }
+      return `<div class="col ${cur === s ? 'on' : ''}" data-col="${s}"><div class="col-head">${STATUS[s]}<span>${total}</span></div>
+        ${items.length ? items.map(taskCard).join('') : `<div class="col-empty">${dragAttr() && !(window.matchMedia && matchMedia('(max-width: 1180px)').matches) ? 'Arraste tarefas para cá' : 'Nenhuma tarefa'}</div>`}${s === 'done' && total > 10 ? `<button type="button" class="link-btn col-more" data-action="board-done-more" aria-expanded="${!!S.boardDoneAll}">${S.boardDoneAll ? 'Ver menos' : `Ver mais ${total - 10}`}</button>` : ''}</div>`;
     }).join('')}</div>`;
   }
   const activityArea = (p) => `<section class="card">${timeline(S.activity.filter((a) => a.project_id === p.id))}</section>`;
@@ -1590,6 +1610,11 @@
       <h2 class="section-title"><span>Projetos do grupo</span><button type="button" class="btn" data-action="new-project" data-parent="${g.id}">${icon('plus', 16)}Novo projeto</button></h2>
       ${kids.length ? `<div class="proj-grid">${kids.map(projCard).join('')}</div>` : '<div class="card empty sm"><p>Este grupo ainda não tem projetos. Crie o primeiro para começar.</p></div>'}`;
   }
+  function labelFilter(ts) {
+    const labels = [...new Set(ts.flatMap((t) => t.labels))].sort((a, b) => a.localeCompare(b));
+    if (!labels.length) return '';
+    return `<select class="select" data-filter="label" aria-label="Etiqueta"><option value="all">Todas as etiquetas</option>${labels.map((l) => `<option value="${esc(l)}" ${S.filters.label === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  }
   function projectView(p) {
     const ts = realTasks().filter((t) => t.project_id === p.id);
     const done = ts.filter((t) => t.status === 'done').length;
@@ -1613,7 +1638,9 @@
           <select class="select" data-filter="priority" aria-label="Prioridade">
             <option value="all">Todas as prioridades</option>
             ${['5', '4', '3', '2', '1'].map((k) => `<option value="${k}" ${String(S.filters.priority) === k ? 'selected' : ''}>Prioridade: ${PRIO[k]}</option>`).join('')}
-          </select></div>` : ''}
+          </select>
+          <select class="select" data-filter="due" aria-label="Prazo">${[['all', 'Qualquer prazo'], ['late', 'Atrasadas'], ['today', 'Vencem hoje'], ['week', 'Próximos 7 dias'], ['none', 'Sem prazo']].map(([k, l]) => `<option value="${k}" ${S.filters.due === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          ${labelFilter(ts)}</div>` : ''}
       </div>
       ${tab !== 'activity' ? `<form class="quick" data-form="quick-add" autocomplete="off">
         <span class="plus">${icon('plus', 18)}</span>
@@ -1824,7 +1851,7 @@
         ${[['daily', 'Todos os dias (ou a cada N dias)'], ['weekdays', 'Dias úteis (seg a sex)'], ['weekly', 'Dias da semana escolhidos'], ['monthly', 'Todo mês']].map(([k, l]) => `<option value="${k}" ${rec.freq === k ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
       ${rec.freq === 'daily' ? `<label class="inline">A cada <input class="input num" type="number" min="1" max="365" data-recur="interval" value="${rec.interval || 1}" aria-label="Intervalo em dias"> ${(rec.interval || 1) === 1 ? 'dia' : 'dias'}</label>` : ''}
-      ${rec.freq === 'weekly' ? `<div class="wd">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button type="button" class="${days.includes(d) ? 'on' : ''}" data-action="recur-day" data-value="${d}">${WD[d]}</button>`).join('')}</div>` : ''}
+      ${rec.freq === 'weekly' ? `<div class="wd">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button type="button" class="${days.includes(d) ? 'on' : ''}" data-action="recur-day" data-value="${d}" aria-pressed="${days.includes(d)}">${WD[d]}</button>`).join('')}</div>` : ''}
       ${rec.freq === 'monthly' ? `<div class="note" style="margin:0">Repete no mesmo dia do mês em que começar${rec.day ? ` (dia ${rec.day})` : ''}.</div>` : ''}
       <div class="until">
         <label class="inline">Repetir até <input class="input" type="date" data-recur="until" value="${esc(rec.until || '')}" min="${ymd(new Date())}" aria-label="Data final da repetição"></label>
@@ -1886,7 +1913,7 @@
     const cl = clStats(t);
     const run = !!t.timer_started_at;
     const ms = projMilestones(t.project_id);
-    const seg = (name, map, cur) => `<div class="segmented sm">${Object.keys(map).map((k) => `<button type="button" class="${cur === k ? 'on' : ''}" data-action="set-${name}" data-value="${k}">${map[k]}</button>`).join('')}</div>`;
+    const seg = (name, map, cur) => `<div class="segmented sm">${Object.keys(map).map((k) => `<button type="button" class="${cur === k ? 'on' : ''}" data-action="set-${name}" data-value="${k}" aria-pressed="${cur === k}">${map[k]}</button>`).join('')}</div>`;
     const sec = (key, title, count, body) => `<section class="sec"><button type="button" class="sec-head" data-action="toggle-sec" data-value="${key}" aria-expanded="${SEC[key]}"><span class="chev ${SEC[key] ? 'open' : ''}">${icon('chev', 15)}</span>${title}${count ? `<small>${count}</small>` : ''}</button>${SEC[key] ? `<div class="sec-body">${body}</div>` : ''}</section>`;
     const details = `${tpl ? `<div class="field"><span class="lbl">Repetição</span><div class="recur-box">${recurFields(t.recurrence)}</div></div>
         <div class="field"><label for="d-next">Próxima tarefa gerada em</label>
@@ -2012,9 +2039,9 @@
         <div class="field"><label for="pj-emoji">Ícone</label>
           <input class="input emoji-input" id="pj-emoji" name="emoji" value="${esc(emoji)}" placeholder="😀" autocomplete="off" aria-label="Emoji do projeto">
           <div class="note" style="margin:0">Digite ou cole qualquer emoji. No computador: Win + . (Windows) ou Ctrl + Cmd + Espaço (Mac).</div>
-          <div class="emoji-pick">${EMOJIS.map((e) => `<button type="button" class="${e === emoji ? 'on' : ''}" data-action="pick-emoji" data-value="${e}" aria-label="Ícone ${e}">${e}</button>`).join('')}</div></div>
+          <div class="emoji-pick">${EMOJIS.map((e) => `<button type="button" class="${e === emoji ? 'on' : ''}" data-action="pick-emoji" data-value="${e}" aria-label="Ícone ${e}" aria-pressed="${e === emoji}">${e}</button>`).join('')}</div></div>
         <div class="field"><span class="lbl">Cor</span><input type="hidden" name="color" value="${esc(colorOf(p))}">
-          <div class="color-pick"><button type="button" class="sw none ${!colorOf(p) ? 'on' : ''}" data-action="pick-color" data-value="" aria-label="Sem cor"></button>${COLORS.map((c) => `<button type="button" class="sw ${colorOf(p) === c ? 'on' : ''}" style="background:${c}" data-action="pick-color" data-value="${c}" aria-label="Cor ${c}"></button>`).join('')}</div></div>
+          <div class="color-pick"><button type="button" class="sw none ${!colorOf(p) ? 'on' : ''}" data-action="pick-color" data-value="" aria-label="Sem cor" aria-pressed="${!colorOf(p)}"></button>${COLORS.map((c) => `<button type="button" class="sw ${colorOf(p) === c ? 'on' : ''}" style="background:${c}" data-action="pick-color" data-value="${c}" aria-label="${COLOR_NAMES[COLORS.indexOf(c)]}" title="${COLOR_NAMES[COLORS.indexOf(c)]}" aria-pressed="${colorOf(p) === c}"></button>`).join('')}</div></div>
         <div class="acts">
           ${p ? `<div class="l"><button type="button" class="btn" data-action="archive-project" data-id="${p.id}">${icon('archive', 15)}Arquivar</button><button type="button" class="btn danger ghost" data-action="delete-project" data-id="${p.id}">Excluir</button></div>` : '<span></span>'}
           <div class="r"><button type="button" class="btn" data-action="close-overlay">Cancelar</button><button class="btn primary" type="submit">${p ? 'Salvar' : 'Criar'}</button></div>
@@ -2333,7 +2360,7 @@
       case 'pick-emoji': {
         const form = el.closest('form');
         form.elements.emoji.value = el.dataset.value;
-        form.querySelectorAll('.emoji-pick button').forEach((b) => b.classList.toggle('on', b === el));
+        form.querySelectorAll('.emoji-pick button').forEach((b) => { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', String(b === el)); });
         break;
       }
       case 'skip-main': { const m = document.getElementById('main'); if (m) m.focus(); break; }
@@ -2379,7 +2406,7 @@
         case 'pick-color': {
           const form = el.closest('form');
           form.elements.color.value = el.dataset.value;
-          form.querySelectorAll('.color-pick .sw').forEach((b) => b.classList.toggle('on', b === el));
+          form.querySelectorAll('.color-pick .sw').forEach((b) => { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', String(b === el)); });
           break;
         }
         case 'new-milestone': milestoneDialog(id, null); break;
@@ -2533,6 +2560,16 @@
       }
       case 'water-edit': S.waterEdit = !S.waterEdit; render(); break;
       case 'toggle-filters': { S.filtersOpen = !S.filtersOpen; const tl = document.querySelector('.tools'); if (tl) tl.classList.toggle('open', S.filtersOpen); el.setAttribute('aria-expanded', String(S.filtersOpen)); break; }
+      case 'board-done-more': { S.boardDoneAll = !S.boardDoneAll; renderTasksArea(); const b = document.querySelector('[data-action="board-done-more"]'); if (b) b.focus({ preventScroll: true }); break; }
+      case 'filter-milestone': {
+        S.filters.ms = S.filters.ms === id ? 'all' : id;
+        if (S.route.tab === 'activity') break;
+        if (S.filters.ms !== 'all') S.showDone = true;
+        render();
+        const b = document.querySelector(`[data-action="filter-milestone"][data-id="${id}"]`); if (b) b.focus({ preventScroll: true });
+        break;
+      }
+      case 'late-fold': { const k = el.dataset.value; if (lateOpen.has(k)) lateOpen.delete(k); else lateOpen.add(k); const box = document.getElementById('fin-list-box'); if (box) { box.innerHTML = finListHtml(finMonthList(S.finMonth)); const b = box.querySelector(`[data-action="late-fold"][data-value="${k}"]`); if (b) b.focus({ preventScroll: true }); } break; }
       case 'board-tab': S.boardTab = el.dataset.value; renderTasksArea(); break;
       case 'new-task-sheet': newTaskSheet(); break;
       case 'open-task': openDrawer(id); break;
@@ -2738,7 +2775,7 @@
     else if (el.id === 'pj-emoji') {
       const g = lastGrapheme(el.value);
       if (el.value !== g) el.value = g;
-      el.form.querySelectorAll('.emoji-pick button').forEach((b) => b.classList.toggle('on', b.dataset.value === g));
+      el.form.querySelectorAll('.emoji-pick button').forEach((b) => { b.classList.toggle('on', b.dataset.value === g); b.setAttribute('aria-pressed', String(b.dataset.value === g)); });
     }
   });
   document.addEventListener('focusin', (e) => { if (e.target.id === 'pj-emoji') e.target.select(); });
@@ -2780,6 +2817,7 @@
       return;
     }
     if (ds.filter === 'sort') { S.sort = el.value; try { localStorage.setItem('taskhub:sort', S.sort); } catch (err) {} renderTasksArea(); updFilterDot(); return; }
+    if (ds.filter === 'due' || ds.filter === 'label') { S.filters[ds.filter] = el.value; renderTasksArea(); updFilterDot(); return; }
     if (ds.filter === 'priority') { S.filters.priority = el.value; renderTasksArea(); updFilterDot(); return; }
     if (ds.pomo) {
       if (ds.pomo === 'auto') PM.cfg.auto = el.checked;
@@ -3553,7 +3591,7 @@
     const { it } = e, k = FIN[it.kind], isIn = it.kind === 'receivable', open = isIn || it.kind === 'card';
     const st = finStatus(e), cur = monthKey(new Date()), today = new Date().getDate();
     const on = e.paid ? finDateOf(e.pay) : '', sch = finSched(e.pay);
-    const status = e.paid ? `${isIn ? 'Recebido' : 'Pago'}${on ? ` em ${dmy(on)}` : ''}` : sch ? `${finSchedText(sch)}${st === 'late' ? ' (atrasado)' : ''}` : st === 'late' ? (e.overdue ? `Atrasada de ${monthLabel(e.overdue).split(" de ")[0]}` : 'Atrasado') : (S.finMonth === cur && e.day === today ? 'Vence hoje' : '');
+    const status = e.paid ? `${isIn ? 'Recebido' : 'Pago'}${on ? ` em ${dmy(on)}` : ''}` : sch ? `${finSchedText(sch)}${st === 'late' ? ' (atrasado)' : ''}` : st === 'late' ? (e.overdue ? `Venceu em ${monthLabel(e.overdue).split(' de ')[0]}` : 'Atrasado') : (S.finMonth === cur && e.day === today ? 'Vence hoje' : '');
     const meta = [e.overdue ? `venceu dia ${e.day}` : `dia ${e.day}`, it.kind === 'debt' && it.installments ? `parcela ${e.n}/${it.installments}` : '', isIn && it.installments > 1 && e.n ? `parcela ${e.n}/${it.installments}` : '',
       it.kind === 'card' && e.lines.filter((x) => !x.share).length ? plural(e.lines.filter((x) => !x.share).length, 'compra', 'compras') : '',
       it.kind === 'card' && e.others.count ? (e.others.total - e.others.got > REC_TOL ? `${money(e.others.total - e.others.got)} a receber de outras pessoas` : 'outras pessoas já pagaram') : '',
@@ -3579,12 +3617,28 @@
     return r.sort((a, b) => (by[F.sort] || by.due)(a, b) || a.it.name.localeCompare(b.it.name));
   }
   const finFiltered = () => S.finF.q.trim() || S.finF.type !== 'all' || S.finF.status !== 'all';
+  const lateOpen = new Set();
+  // Conta com 2 ou mais meses atrasados vira uma linha só, que abre ao tocar.
+  function finRows(list) {
+    const count = {};
+    list.forEach((e) => { if (e.overdue) count[e.it.id] = (count[e.it.id] || 0) + 1; });
+    const done = new Set();
+    return list.map((e) => {
+      const id = e.it.id;
+      if (!e.overdue || count[id] < 2) return finRow(e);
+      if (done.has(id)) return '';
+      done.add(id);
+      const mine = list.filter((x) => x.overdue && x.it.id === id), open = lateOpen.has(id);
+      return `<div class="fin-group"><button type="button" class="fin-row fin-group-head" data-action="late-fold" data-value="${id}" aria-expanded="${open}"><span class="chev ${open ? 'open' : ''}">${icon('chev', 15)}</span><span class="fin-txt"><b>${esc(e.it.name)}</b><small class="late">${mine.length} meses atrasados</small></span><span class="fin-amt">${money(mine.reduce((n, x) => n + x.amount, 0))}</span></button>
+        ${open ? `<div class="fin-group-body">${mine.map(finRow).join('')}</div>` : ''}</div>`;
+    }).join('');
+  }
   function finListHtml(es) {
     const r = finApply(es);
     if (!r.length) return es.length && finFiltered()
       ? '<div class="card empty sm"><p>Nada encontrado com esses filtros.</p><button type="button" class="link-btn" data-action="fin-clear">Limpar filtros</button></div>'
       : '<div class="card empty sm"><p>Nada neste mês. Use "Adicionar" para cadastrar contas, cartões, dívidas ou valores a receber.</p></div>';
-    return `<div class="fin-count" aria-live="polite">${finFiltered() ? `${r.length} de ${es.length}` : plural(r.length, 'item', 'itens')}</div><div class="fin-list">${r.map(finRow).join('')}</div>`;
+    return `<div class="fin-count" aria-live="polite">${finFiltered() ? `${r.length} de ${es.length}` : plural(r.length, 'item', 'itens')}</div><div class="fin-list">${finRows(r)}</div>`;
   }
   const finMonthNav = () => `<div class="fin-month"><button type="button" class="icon-btn" data-action="fin-month" data-value="-1" aria-label="Mês anterior">${icon('chevL', 18)}</button><span class="fin-mlabel" aria-live="polite">${esc(monthLabel(S.finMonth))}</span><button type="button" class="icon-btn" data-action="fin-month" data-value="1" aria-label="Próximo mês">${icon('chev', 18)}</button></div>`;
   const finCard = (cls, label, val, sub) => `<div class="fin-card ${cls}" role="listitem"><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
@@ -4194,7 +4248,8 @@
     S.sidebarOpen = false;
     S.homeEdit = false;
     if (!(prev.view === 'project' && S.route.view === 'project' && prev.id === S.route.id)) {
-      S.filters = { q: '', priority: 'all' };
+      S.filters = { q: '', priority: 'all', label: 'all', ms: 'all', due: 'all' };
+      S.boardDoneAll = false;
       S.filtersOpen = false;
     }
     if (pomoFull) { pomoFull = false; try { if (document.fullscreenElement) document.exitFullscreen(); } catch (err) {} }
