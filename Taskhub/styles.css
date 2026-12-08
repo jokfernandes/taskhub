@@ -1249,3 +1249,6 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 .segmented.st-seg button { justify-content: center; grid-column: span 2; }
 .segmented.st-seg button:nth-child(n+4) { grid-column: span 3; }
 .fin-empty { margin-top: 8px; }
+
+/* v36: atrasado separado do total do mês */
+.fin-late { display: block; font-style: normal; font-weight: 600; }

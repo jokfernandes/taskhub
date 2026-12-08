@@ -188,6 +188,12 @@
       toast('Não salvou. Confira a conexão e tente de novo.', 'error');
     }
   }
+  async function createRow(table, row) {
+    try { await Store.create(table, row); } catch (e) {
+      console.error(e);
+      toast('Não salvou. Confira a conexão e tente de novo.', 'error');
+    }
+  }
   async function removeRow(table, id) {
     try { await Store.remove(table, id); } catch (e) {
       console.error(e);
@@ -710,6 +716,16 @@
       ${secs >= 60 ? `<p class="sub" style="margin-top:14px">Tempo registrado nas concluídas: ${fmtDur(secs)}</p>` : ''}`;
   }
 
+  async function exportBackup() {
+    const { json, partial } = await Store.exportAll(S);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    link.download = `taskhub-backup-${ymd(new Date())}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    toast(partial ? 'Sem conexão: o backup saiu só com o histórico recente.' : 'Backup exportado', partial ? 'error' : '');
+  }
+
   // Importar backup (junta com o que existe; nada é apagado)
   async function importBackup(file) {
     let d;
@@ -812,7 +828,10 @@
           due_date: occ, recur_source: tpl.id, links: (tpl.links || []).map((l) => ({ ...l, id: uid() }))
         });
         S.tasks.push(t);
-        persist('projects', p).then(() => persist('tasks', t)).then(() => logActivity('recurred', taskMsg(t), p.id, t.id));
+        // Só insere se o servidor ainda não tiver: não sobrescreve o que outro aparelho já concluiu.
+        const act = { id: detUUID(`recurred:${id}`), project_id: p.id, task_id: id, type: 'recurred', message: taskMsg(t), created_at: nowISO() };
+        S.activity.unshift(act);
+        persist('projects', p).then(() => createRow('tasks', t)).then(() => createRow('activity', act));
       }
       updateTask(tpl, { recur_next: next });
       changed = true;
@@ -2207,13 +2226,7 @@
       case 'set-accent': saveAccent(el.dataset.value === 'default' ? null : { id: el.dataset.value }); applyAccent(); render(); appearanceDialog(); break;
       case 'reset-appearance': saveAccent(null); setTheme('system'); saveDensity('comfortable'); applyDensity(); render(); appearanceDialog(); break;
       case 'export': {
-        const blob = new Blob([Store.exportJSON(S)], { type: 'application/json' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = `taskhub-backup-${ymd(new Date())}.json`;
-        link.click();
-        URL.revokeObjectURL(link.href);
-        toast('Backup exportado');
+        exportBackup();
         break;
       }
       case 'signout': Store.signOut(); break;
@@ -3257,6 +3270,7 @@
     let s = String(v == null ? '' : v).replace(/[^\d.,-]/g, '');
     if (!s) return null;
     if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+    else if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); // 1.500 = mil e quinhentos
     const n = parseFloat(s);
     return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
   }
@@ -3387,12 +3401,15 @@
     });
     return out.sort((a, b) => a.day - b.day || a.it.name.localeCompare(b.it.name));
   }
-  // Contas a pagar, cartões e dívidas não pagos nos últimos 6 meses aparecem no mês atual como atrasados.
+  // Contas a pagar, cartões e dívidas não pagos aparecem no mês atual como atrasados.
+  // Olha os últimos 6 meses e, depois disso, tudo desde o mês em que o item foi cadastrado.
   function finOverdue() {
     const cur = monthKey(new Date()), out = [];
-    for (let i = 6; i >= 1; i--) {
+    const since = (it) => (it.created_at ? monthKey(new Date(it.created_at)) : cur);
+    const back = S.finItems.reduce((n, it) => (OUT_KINDS.includes(it.kind) ? Math.max(n, monthIdx(cur) - monthIdx(since(it))) : n), 6);
+    for (let i = Math.min(back, 120); i >= 1; i--) {
       const mo = addMonths(cur, -i);
-      finEntries(mo).forEach((e) => { if (e.it.kind === 'receivable' || e.paid || e.unset || !(e.amount > 0)) return; out.push({ ...e, overdue: mo }); });
+      finEntries(mo).forEach((e) => { if (e.it.kind === 'receivable' || e.paid || e.unset || !(e.amount > 0) || (i > 6 && mo < since(e.it))) return; out.push({ ...e, overdue: mo }); });
     }
     return out;
   }
@@ -3624,7 +3641,8 @@
   }
 
   function financeView() {
-    const m = S.finMonth, tab = S.finTab, es = tab === 'month' ? finMonthList(m) : finEntries(m), T = finTotals(es);
+    const m = S.finMonth, tab = S.finTab, es = tab === 'month' ? finMonthList(m) : finEntries(m), T = finTotals(es.filter((e) => !e.overdue));
+    const late = es.reduce((n, e) => (e.overdue ? n + e.amount : n), 0); // atrasado aparece à parte, sem inflar o mês
     const accts = S.finItems.filter((i) => i.kind === 'account'), saldo = accts.reduce((n, i) => n + (Number(i.amount) || 0), 0);
     const savs = S.finItems.filter((i) => i.kind === 'saving'), saved = savs.reduce((n, i) => n + (Number(i.amount) || 0), 0);
     const meals = S.finItems.filter((i) => i.kind === 'meal'), mealTotal = meals.reduce((n, i) => n + finMealBalance(i), 0);
@@ -3640,7 +3658,7 @@
     } else if (tab === 'month') {
       const fc = finForecast(m, saldo), curKey = monthKey(new Date());
       body = `<div class="fin-sum" role="list">
-        ${finCard('hero', 'A pagar no mês', money(toPay), `${pct}% pago de ${money(T.out)}`)}
+        ${finCard('hero', 'A pagar no mês', money(toPay), `${pct}% pago de ${money(T.out)}${late > 0 ? `<em class="fin-late">+ ${money(late)} atrasado</em>` : ''}`)}
         ${finCard('', 'A receber', money(toGet), `de ${money(T.inn)} no mês`)}
         ${finCard('', 'Saldo em contas', money(saldo), plural(accts.length, 'conta', 'contas'))}
         ${finCard('', 'Guardado', money(saved), savs.length ? plural(savs.length, 'reserva', 'reservas') : 'Nada cadastrado')}
@@ -4169,7 +4187,16 @@
     runRecurrences();
     render();
   });
-  setInterval(() => { if (!document.hidden && !overlay.firstElementChild && runRecurrences()) render(); }, 10 * 60 * 1000);
+  setInterval(async () => {
+    if (document.hidden || overlay.firstElementChild || dragId) return;
+    if (Store.mode === 'cloud') {
+      if (!S.user) return;
+      await loadData(); // confere o servidor antes de gerar recorrências
+      if (overlay.firstElementChild || dragId) return;
+      runRecurrences();
+      render();
+    } else if (runRecurrences()) render();
+  }, 10 * 60 * 1000);
   window.matchMedia && matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (ev) => {
     let stored = null;
     try { stored = localStorage.getItem('taskhub:theme'); } catch (err) {}

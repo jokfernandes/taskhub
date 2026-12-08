@@ -130,11 +130,11 @@
   function takeBatch() {
     const first = queue[0];
     const batch = [first];
-    if (first.op !== 'save') return batch;
+    if (first.op !== 'save' || first.ignore) return batch;
     const s = sig(first.row), ids = new Set([first.row.id]);
     for (let i = 1; i < queue.length && batch.length < 200; i++) {
       const x = queue[i];
-      if (x.op !== 'save' || x.table !== first.table || ids.has(x.row.id) || sig(x.row) !== s) break;
+      if (x.op !== 'save' || x.ignore || x.table !== first.table || ids.has(x.row.id) || sig(x.row) !== s) break;
       ids.add(x.row.id);
       batch.push(x);
     }
@@ -144,8 +144,9 @@
     const e = batch[0];
     let res;
     try {
-      const patch = e.op === 'save' && batch.length === 1 ? diff(e.table, e.row) : null;
-      if (patch && !Object.keys(patch).length) res = {}; // nada mudou de fato
+      const patch = e.op === 'save' && !e.ignore && batch.length === 1 ? diff(e.table, e.row) : null;
+      if (e.ignore) res = await sb.from(e.table).upsert(e.row, { onConflict: 'id', ignoreDuplicates: true });
+      else if (patch && !Object.keys(patch).length) res = {}; // nada mudou de fato
       else if (patch) res = await sb.from(e.table).update(patch).eq('id', e.row.id);
       else if (e.op === 'save') res = await sb.from(e.table).upsert(batch.length > 1 ? batch.map((x) => x.row) : e.row);
       else if (e.op === 'remove') res = await sb.from(e.table).delete().eq('id', e.id);
@@ -208,7 +209,7 @@
   }
   function applyQueue(data) {
     queue.forEach((e) => {
-      if (e.op === 'save') upsertInto(data, e.table, e.row);
+      if (e.op === 'save') { if (!e.ignore || !(data[e.table] || []).some((r) => r.id === e.row.id)) upsertInto(data, e.table, e.row); }
       else if (e.op === 'remove') cascadeRemove(data, e.table, e.id);
       else data.activity.forEach((a) => { if (a.task_id === e.task) a.project_id = e.project; });
     });
@@ -312,6 +313,16 @@
       return enqueue({ op: 'save', table, row: JSON.parse(JSON.stringify(row)) });
     },
 
+    // Cria só se a linha ainda não existir (usado pelo que é gerado sozinho, como as recorrências).
+    async create(table, row) {
+      if (!sb) {
+        const data = local.read();
+        if (!(data[table] || []).some((r) => r.id === row.id)) { upsertInto(data, table, row); local.write(data); }
+        return;
+      }
+      return enqueue({ op: 'save', ignore: true, table, row: JSON.parse(JSON.stringify(row)) });
+    },
+
     async remove(table, id) {
       if (!sb) {
         const data = local.read();
@@ -331,6 +342,20 @@
         return;
       }
       return enqueue({ op: 'move', task: taskId, project: projectId });
+    },
+
+    // Backup: na nuvem, busca o histórico e a água inteiros (na tela só ficam os mais recentes).
+    async exportAll(state) {
+      if (!sb) return { json: this.exportJSON(state) };
+      try {
+        const [activity, water] = await Promise.all([all('activity', 'created_at'), all('water_log', 'day')]);
+        const data = applyQueue(Object.assign(empty(), { activity, water_log: water }));
+        const alive = new Set(state.projects.map((p) => p.id));
+        return { json: this.exportJSON({ ...state, activity: data.activity.filter((a) => !a.project_id || alive.has(a.project_id)), water: data.water_log }) };
+      } catch (e) {
+        console.error(e);
+        return { json: this.exportJSON(state), partial: true };
+      }
     },
 
     exportJSON(state) {
