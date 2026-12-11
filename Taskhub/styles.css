@@ -383,6 +383,9 @@ button.group-head { width: 100%; text-align: left; }
 .check.sm { width: 18px; height: 18px; }
 .cl-item.done .check { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .cl-add { margin-top: 10px; }
+.cl-grip { flex: none; display: inline-grid; place-items: center; width: 20px; height: 26px; margin-right: -4px; border-radius: 8px; color: var(--text-3); cursor: grab; touch-action: none; position: relative; }
+.cl-grip:hover { background: var(--accent-soft); color: var(--text); }
+.cl-item.dragging { background: var(--accent-soft); border-radius: 12px; }
 .lbl small { font-weight: 450; color: var(--text-3); margin-left: 6px; }
 
 /* ---------- Recorrência ---------- */
@@ -804,6 +807,7 @@ html, body { overflow-x: clip; }
   .check::after, .chips .label button::after, .icon-btn.sm::after { content: ""; position: absolute; inset: -8px; }
   .check.sm { width: 22px; height: 22px; }
   .check.sm::after { inset: -6px; }
+  .cl-grip::after { content: ""; position: absolute; inset: -8px -6px; }
   .cl-item { padding: 8px 2px; }
   .color-pick .sw::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
   .link-btn { padding: 8px 4px; }

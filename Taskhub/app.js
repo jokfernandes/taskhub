@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'v39'; // mesmo número do CACHE no sw.js
+  const VERSION = 'v40'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -1972,7 +1972,7 @@
         <div class="chips chips-box">${t.labels.map((l) => `<span class="label">${esc(l)}<button type="button" data-action="remove-label" data-value="${esc(l)}" aria-label="Remover ${esc(l)}">${icon('x', 12)}</button></span>`).join('')}
         <input id="d-label" placeholder="${t.labels.length ? '' : 'Digite e pressione Enter'}" aria-label="Nova etiqueta"></div></div>`;
     const checklist = `${cl.total ? `<div class="cl-progress"><i style="width:${Math.round((cl.done / cl.total) * 100)}%"></i></div>` : ''}
-      <div class="cl">${t.checklist.map((c) => `<div class="cl-item ${c.done ? 'done' : ''}"><button type="button" class="check sm" data-action="cl-toggle" data-value="${c.id}" aria-label="${c.done ? 'Desmarcar' : 'Marcar'} etapa">${icon('check', 11)}</button><span>${esc(c.text)}</span><button type="button" class="icon-btn sm" data-action="cl-remove" data-value="${c.id}" aria-label="Remover etapa">${icon('x', 14)}</button></div>`).join('')}</div>
+      <div class="cl">${t.checklist.map((c) => `<div class="cl-item ${c.done ? 'done' : ''}" data-clid="${c.id}">${t.checklist.length > 1 ? `<button type="button" class="cl-grip" data-cl-grip aria-label="Mover etapa: ${esc(c.text)} (setas para cima e para baixo)" title="Arraste para mover">${icon('grip', 16)}</button>` : ''}<button type="button" class="check sm" data-action="cl-toggle" data-value="${c.id}" aria-label="${c.done ? 'Desmarcar' : 'Marcar'} etapa">${icon('check', 11)}</button><span>${esc(c.text)}</span><button type="button" class="icon-btn sm" data-action="cl-remove" data-value="${c.id}" aria-label="Remover etapa">${icon('x', 14)}</button></div>`).join('')}</div>
       <input class="input cl-add" id="d-check" placeholder="Adicionar etapa e Enter" aria-label="Nova etapa">`;
     const links = `${t.links.map((l) => `<div class="link-item"><a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.title)}</a><button type="button" class="icon-btn sm" data-action="link-remove" data-value="${l.id}" aria-label="Remover link">${icon('x', 14)}</button></div>`).join('')}
       <div class="link-add"><input class="input" id="d-link-title" placeholder="Título (opcional)" aria-label="Título do link"><input class="input" id="d-link-url" placeholder="Cole o link e Enter" aria-label="Endereço do link"></div>`;
@@ -3314,6 +3314,82 @@
     if (p) announce(`${p.name}, posição ${sibs.findIndex((x) => x.id === id) + 1} de ${sibs.length}`);
   });
 
+  /* checklist: arrastar pela alça (mouse e toque) ou usar as setas */
+  let clDrag = null;
+  function clFlip(list, change) {
+    const items = [...list.children];
+    const before = items.map((x) => x.getBoundingClientRect().top);
+    change();
+    if (reduceMotion()) return;
+    items.forEach((x, i) => {
+      const dy = before[i] - x.getBoundingClientRect().top;
+      if (dy && x.animate) x.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 160, easing: 'ease-out' });
+    });
+  }
+  function clSave(list) {
+    const t = getTask(drawerId);
+    if (!t) return;
+    const ids = [...list.children].map((x) => x.dataset.clid);
+    const pos = (c) => { const i = ids.indexOf(c.id); return i < 0 ? ids.length : i; };
+    if (t.checklist.every((c, i) => c.id === ids[i])) return;
+    updateTask(t, { checklist: [...t.checklist].sort((a, b) => pos(a) - pos(b)) });
+    afterTaskChange(t.id);
+  }
+  function clOnMove(e) {
+    const d = clDrag;
+    if (!d || e.pointerId !== d.pid) return;
+    const sc = d.list.closest('.drawer-body');
+    if (sc) {
+      const r = sc.getBoundingClientRect();
+      if (e.clientY < r.top + 48) sc.scrollTop -= 12; else if (e.clientY > r.bottom - 48) sc.scrollTop += 12;
+    }
+    const next = [...d.list.children].filter((x) => x !== d.item)
+      .find((x) => { const r = x.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; }) || null;
+    if (next !== d.item.nextElementSibling) clFlip(d.list, () => d.list.insertBefore(d.item, next));
+  }
+  function clStop(cancel) {
+    const d = clDrag;
+    if (!d) return;
+    clDrag = null;
+    window.removeEventListener('pointermove', clOnMove);
+    window.removeEventListener('pointerup', clOnUp);
+    window.removeEventListener('pointercancel', clOnUp);
+    document.body.classList.remove('hb-dragging');
+    d.item.classList.remove('dragging');
+    if (!d.list.isConnected) return;
+    if (cancel) d.start.forEach((x) => d.list.appendChild(x));
+    else clSave(d.list);
+  }
+  function clOnUp(e) { if (clDrag && e.pointerId === clDrag.pid) clStop(e.type === 'pointercancel'); }
+  document.addEventListener('pointerdown', (e) => {
+    if (clDrag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const g = e.target.closest && e.target.closest('[data-cl-grip]');
+    if (!g) return;
+    e.preventDefault();
+    const item = g.closest('.cl-item'), list = item.parentElement;
+    clDrag = { item, list, pid: e.pointerId, start: [...list.children] };
+    item.classList.add('dragging');
+    document.body.classList.add('hb-dragging');
+    window.addEventListener('pointermove', clOnMove);
+    window.addEventListener('pointerup', clOnUp);
+    window.addEventListener('pointercancel', clOnUp);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && clDrag) { e.preventDefault(); e.stopImmediatePropagation(); clStop(true); return; }
+    const g = e.target.closest && e.target.closest('[data-cl-grip]');
+    if (!g || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    const item = g.closest('.cl-item'), list = item.parentElement, id = item.dataset.clid;
+    const other = e.key === 'ArrowUp' ? item.previousElementSibling : item.nextElementSibling;
+    if (!other) return;
+    list.insertBefore(item, e.key === 'ArrowUp' ? other : other.nextElementSibling);
+    const n = [...list.children].indexOf(item) + 1, total = list.children.length;
+    clSave(list);
+    const a = overlay.querySelector(`.cl-item[data-clid="${id}"] [data-cl-grip]`);
+    if (a) a.focus();
+    announce(`Etapa na posição ${n} de ${total}`);
+  }, true);
+
   /* swipe nas tarefas (toque): direita conclui, esquerda abre opções */
   let sw = null, lastSwipe = 0;
   document.addEventListener('touchstart', (e) => {
@@ -3358,7 +3434,7 @@
     dn = null;
     if (!isMobile() || e.touches.length !== 1) return;
     const box = e.target.closest && e.target.closest('.sheet, .drawer, .dialog');
-    if (!box || e.target.closest('input, textarea, select')) return;
+    if (!box || e.target.closest('input, textarea, select, [data-cl-grip]')) return;
     const sc = box.querySelector('.drawer-body, .search-results') || box;
     if (sc.scrollTop > 0) return;
     dn = { box, sc, x: e.touches[0].clientX, y: e.touches[0].clientY, dy: 0, lock: false };
