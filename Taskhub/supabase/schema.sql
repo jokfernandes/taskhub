@@ -39,7 +39,8 @@ create table if not exists public.tasks (
   recur_next date,
   recur_source uuid,
   links jsonb not null default '[]'::jsonb,
-  milestone_id uuid
+  milestone_id uuid,
+  ref_ids jsonb not null default '[]'::jsonb
 );
 
 create table if not exists public.milestones (
@@ -130,6 +131,20 @@ create table if not exists public.finance_meal (
   note text not null default '',
   created_at timestamptz not null default now()
 );
+create table if not exists public.ref_nodes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  parent_id uuid references public.ref_nodes(id) on delete cascade,
+  kind text not null default 'link',
+  title text not null default '',
+  url text not null default '',
+  note text not null default '',
+  thumb text not null default '',
+  position double precision not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists ref_nodes_parent_idx on public.ref_nodes (parent_id);
 create index if not exists finance_meal_item_idx on public.finance_meal (item_id);
 create index if not exists finance_receipts_item_idx on public.finance_receipts (item_id);
 create index if not exists finance_receipts_line_idx on public.finance_receipts (line_id);
@@ -141,7 +156,7 @@ create index if not exists milestones_project_idx on public.milestones (project_
 do $$
 declare t text;
 begin
-  foreach t in array array['projects','tasks','milestones','activity','water_log','finance_items','finance_payments','finance_lines','finance_receipts','finance_meal'] loop
+  foreach t in array array['projects','tasks','milestones','activity','water_log','finance_items','finance_payments','finance_lines','finance_receipts','finance_meal','ref_nodes'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "%s_own" on public.%I', t, t);
     execute format(

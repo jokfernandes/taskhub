@@ -14,7 +14,7 @@
       })
     : null;
 
-  const empty = () => ({ projects: [], tasks: [], activity: [], water_log: [], milestones: [], finance_items: [], finance_payments: [], finance_lines: [], finance_receipts: [], finance_meal: [] });
+  const empty = () => ({ projects: [], tasks: [], activity: [], water_log: [], milestones: [], finance_items: [], finance_payments: [], finance_lines: [], finance_receipts: [], finance_meal: [], ref_nodes: [] });
 
   const local = {
     read() {
@@ -45,6 +45,13 @@
       data.finance_meal = (data.finance_meal || []).filter((x) => x.item_id !== id);
     }
     if (table === 'finance_lines') data.finance_receipts = data.finance_receipts.filter((x) => x.line_id !== id);
+    if (table === 'ref_nodes') {
+      // apagar uma pasta leva o que está dentro (no banco: ON DELETE CASCADE) e solta a ligação das tarefas
+      const nodes = data.ref_nodes || [], gone = new Set([id]);
+      for (let grew = true; grew;) { grew = false; nodes.forEach((n) => { if (n.parent_id && gone.has(n.parent_id) && !gone.has(n.id)) { gone.add(n.id); grew = true; } }); }
+      data.ref_nodes = nodes.filter((n) => !gone.has(n.id));
+      data.tasks.forEach((t) => { if (Array.isArray(t.ref_ids) && t.ref_ids.some((x) => gone.has(x))) t.ref_ids = t.ref_ids.filter((x) => !gone.has(x)); });
+    }
     if (table === 'milestones') data.tasks.forEach((t) => { if (t.milestone_id === id) t.milestone_id = null; });
   }
   function upsertInto(data, table, row) {
@@ -289,7 +296,7 @@
       return applyQueue(data);
     },
     async fetchAll() {
-      const [projects, tasks, activity, water_log, milestones, finance_items, finance_payments, finance_lines, finance_receipts, finance_meal] = await Promise.all([
+      const [projects, tasks, activity, water_log, milestones, finance_items, finance_payments, finance_lines, finance_receipts, finance_meal, ref_nodes] = await Promise.all([
         all('projects', 'created_at'),
         all('tasks', 'created_at'),
         sb.from('activity').select('*').order('created_at', { ascending: false }).limit(500).then(check),
@@ -299,9 +306,10 @@
         soft(all('finance_payments')),
         soft(all('finance_lines', 'created_at')),
         soft(all('finance_receipts', 'created_at')),
-        soft(all('finance_meal', 'created_at'))
+        soft(all('finance_meal', 'created_at')),
+        soft(all('ref_nodes', 'created_at'))
       ]);
-      return { projects, tasks, activity, water_log, milestones, finance_items, finance_payments, finance_lines, finance_receipts, finance_meal };
+      return { projects, tasks, activity, water_log, milestones, finance_items, finance_payments, finance_lines, finance_receipts, finance_meal, ref_nodes };
     },
 
     async save(table, row) {
@@ -385,7 +393,8 @@
           finance_payments: state.finPays,
           finance_lines: state.finLines,
           finance_receipts: state.finRecs,
-          finance_meal: state.finMeal
+          finance_meal: state.finMeal,
+          ref_nodes: state.refs
         },
         null,
         2

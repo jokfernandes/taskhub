@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'v40'; // mesmo número do CACHE no sw.js
+  const VERSION = 'v41'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -94,6 +94,9 @@
     up: '<path d="m6 15 6-6 6 6"/>',
     down: '<path d="m6 9 6 6 6-6"/>',
     utensils: '<path d="M7 3v7M5 3v5a2 2 0 0 0 4 0V3M7 10v11M17 3c-2 1.5-3 4-3 7 0 1.6 1 2.5 3 2.5V21"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    layers: '<path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/>',
+    image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/>',
     grip: '<g fill="currentColor" stroke="none"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></g>',
     updown: '<path d="M8 20V5M8 5 4.5 8.5M8 5l3.5 3.5M16 4v15M16 19l-3.5-3.5M16 19l3.5-3.5"/>'
   };
@@ -135,7 +138,7 @@
 
   /* ---------- estado ---------- */
   const S = {
-    projects: [], tasks: [], activity: [], milestones: [], water: [], finItems: [], finPays: [], finLines: [], finRecs: [], finMeal: [], finTab: 'month', finF: { q: '', type: 'all', status: 'all', sort: 'due' }, finMonth: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })(), user: null, loading: true, loadError: false,
+    projects: [], tasks: [], activity: [], milestones: [], refs: [], refQ: '', water: [], finItems: [], finPays: [], finLines: [], finRecs: [], finMeal: [], finTab: 'month', finF: { q: '', type: 'all', status: 'all', sort: 'due' }, finMonth: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })(), user: null, loading: true, loadError: false,
     hideValues: (() => { try { return localStorage.getItem('taskhub:hidevalues') === '1'; } catch (e) { return false; } })(),
     heatDay: null, justDone: null, waterEdit: false, filtersOpen: false, boardTab: 'todo',
     sort: (() => { try { const v = localStorage.getItem('taskhub:sort'); return SORTS[v] ? v : 'priority'; } catch (e) { return 'priority'; } })(),
@@ -239,6 +242,7 @@
     S.finLines = (data.finance_lines || []).map((l) => ({ ...l, amount: Number(l.amount) || 0, splits: Array.isArray(l.splits) ? l.splits : [] }));
     S.finRecs = (data.finance_receipts || []).map((r) => ({ ...r, amount: Number(r.amount) || 0 }));
     S.finMeal = (data.finance_meal || []).map((r) => ({ ...r, amount: Number(r.amount) || 0 }));
+    S.refs = data.ref_nodes || [];
     S.tasks = (data.tasks || []).map((t) => ({
       labels: [], checklist: [], time_spent: 0, timer_started_at: null, recurrence: null, recur_next: null, recur_source: null,
       ...t,
@@ -778,8 +782,12 @@
     let d;
     try { d = JSON.parse(await file.text()); } catch (e) { toast('Arquivo inválido.', 'error'); return; }
     const pick = (k) => (Array.isArray(d[k]) ? d[k].filter((r) => r && r.id).map((r) => { const { user_id, ...row } = r; return row; }) : []);
-    const set = { projects: pick('projects'), milestones: pick('milestones'), tasks: pick('tasks'), activity: pick('activity'), water_log: pick('water_log'), finance_items: pick('finance_items'), finance_payments: pick('finance_payments'), finance_lines: pick('finance_lines'), finance_receipts: pick('finance_receipts'), finance_meal: pick('finance_meal') };
+    const set = { projects: pick('projects'), milestones: pick('milestones'), tasks: pick('tasks'), activity: pick('activity'), water_log: pick('water_log'), finance_items: pick('finance_items'), finance_payments: pick('finance_payments'), finance_lines: pick('finance_lines'), finance_receipts: pick('finance_receipts'), finance_meal: pick('finance_meal'), ref_nodes: pick('ref_nodes') };
     set.projects.sort((a, b) => (a.parent_id ? 1 : 0) - (b.parent_id ? 1 : 0));
+    { // pastas antes do que está dentro delas
+      const by = new Map(set.ref_nodes.map((n) => [n.id, n])), depth = (n) => { let d = 0; for (let c = n; c && c.parent_id && by.has(c.parent_id) && d < 30; c = by.get(c.parent_id)) d++; return d; };
+      set.ref_nodes.sort((a, b) => depth(a) - depth(b));
+    }
     if (!Object.values(set).some((a) => a.length)) { toast('Nenhum dado encontrado no arquivo.', 'error'); return; }
     askDialog('Importar backup?', `${plural(set.projects.length, 'projeto', 'projetos')} e ${plural(set.tasks.length, 'tarefa', 'tarefas')}. Itens com o mesmo id são atualizados; nada é apagado.`, 'Importar', () => runImport(set));
   }
@@ -1411,6 +1419,7 @@
         <a class="nav-item ${v === 'home' ? 'active' : ''}" href="#/"><span class="nav-ico">${icon('home')}</span><span class="grow">Visão geral</span></a>
         <a class="nav-item ${v === 'pomodoro' ? 'active' : ''}" href="#/pomodoro"><span class="nav-ico">${icon('timer')}</span><span class="grow">Pomodoro</span>${PM.running ? '<span class="count" aria-label="em andamento">●</span>' : ''}</a>
         <a class="nav-item ${v === 'finance' ? 'active' : ''}" href="#/financas"><span class="nav-ico">${icon('wallet')}</span><span class="grow">Finanças</span></a>
+        <a class="nav-item ${v === 'refs' ? 'active' : ''}" href="#/referencias"><span class="nav-ico">${icon('link')}</span><span class="grow">Referências</span></a>
         <a class="nav-item ${v === 'review' ? 'active' : ''}" href="#/revisao"><span class="nav-ico">${icon('listcheck')}</span><span class="grow">Revisão semanal</span></a>
         <div class="proj-sec" id="proj-sec">${projSection()}</div>
         ${archivedNav()}
@@ -1747,7 +1756,7 @@
       <a class="tab${cur(v === 'home')}" href="#/">${icon('home', 22)}<span>Início</span></a>
       <button class="tab${cur(v === 'project')}" data-action="tab-sheet" data-value="projects">${icon('folder', 22)}<span>Projetos</span></button>
       <a class="tab${cur(v === 'finance')}" href="#/financas">${icon('wallet', 22)}<span>Finanças</span></a>
-      <button class="tab${cur(v === 'review' || v === 'pomodoro')}" data-action="tab-sheet" data-value="more">${icon('more', 22)}<span>Mais</span></button>
+      <button class="tab${cur(v === 'review' || v === 'pomodoro' || v === 'refs')}" data-action="tab-sheet" data-value="more">${icon('more', 22)}<span>Mais</span></button>
     </nav>`;
   }
   function sheet(kind) {
@@ -1758,7 +1767,8 @@
         ${projNav(true)}
         <button type="button" class="nav-item" data-action="new-project">${icon('plus')}<span class="grow">Novo projeto</span></button>
         ${archivedNav()}`
-      : `<a class="nav-item" href="#/pomodoro" data-action="close-overlay">${icon('timer')}<span class="grow">Pomodoro</span></a>
+      : `<a class="nav-item" href="#/referencias" data-action="close-overlay">${icon('link')}<span class="grow">Referências</span></a>
+        <a class="nav-item" href="#/pomodoro" data-action="close-overlay">${icon('timer')}<span class="grow">Pomodoro</span></a>
         <a class="nav-item" href="#/revisao" data-action="close-overlay">${icon('listcheck')}<span class="grow">Revisão semanal</span></a>
         <button type="button" class="nav-item" data-action="appearance">${icon('palette')}<span class="grow">Aparência</span></button>
         <button type="button" class="nav-item" data-action="export">${icon('download')}<span class="grow">Exportar backup</span></button>
@@ -1867,6 +1877,7 @@
     if (S.route.view === 'pomodoro') { view = pomoFull ? pomoFullView() : pomodoroView(); title = 'Pomodoro'; }
     if (S.route.view === 'review') { view = reviewView(); title = 'Revisão semanal'; }
     if (S.route.view === 'finance') { const fi = S.route.item && finItem(S.route.item); view = fi ? finDetail(fi) : financeView(); title = fi ? fi.name : 'Finanças'; }
+    if (S.route.view === 'refs') { const rc = refCurrent(); view = refsView(); title = rc ? refName(rc) : 'Referências'; }
     if (S.route.view === 'home') view = homeView();
     baseTitle = title === APP_NAME ? APP_NAME : `${title} · ${APP_NAME}`;
     setDocTitle(baseTitle);
@@ -1948,7 +1959,7 @@
     if (t.recurrence) q.set('recur', rrule(t.recurrence));
     return 'https://calendar.google.com/calendar/render?' + q.toString();
   }
-  const SEC = { details: true, checklist: true, links: false, history: false };
+  const SEC = { details: true, checklist: true, links: false, refs: false, history: false };
   function drawerHTML(t) {
     const p = getProject(t.project_id);
     const tpl = !!t.recurrence;
@@ -2009,6 +2020,7 @@
         ${sec('details', 'Detalhes', '', details)}
         ${sec('checklist', 'Checklist', cl.total ? `${cl.done}/${cl.total}` : '', checklist)}
         ${sec('links', 'Links', t.links.length || '', links)}
+        ${sec('refs', 'Referências', taskRefs(t).filter(getRef).length || '', refDrawerHTML(t))}
         ${sec('history', 'Histórico', hist.length || '', timeline(hist))}
       </div></aside>`;
   }
@@ -2675,6 +2687,27 @@
         if (t) { updateTask(t, { labels: t.labels.filter((l) => l !== el.dataset.value) }); afterTaskChange(t.id); }
         break;
       }
+      case 'ref-new': refDialog(null, el.dataset.value, S.route.ref || ''); break;
+      case 'ref-edit': { const n = getRef(el.dataset.id); if (n) refDialog(n); break; }
+      case 'ref-delete': refDelete(el.dataset.id); break;
+      case 'ref-pick-file': refPickFile(el.dataset.id || null); break;
+      case 'ref-clear-thumb': { const n = getRef(el.dataset.id); if (n) { refSave(n, { thumb: '' }); refPreview(n); refRefresh(); } break; }
+      case 'ref-fetch-thumb': {
+        const n = getRef(el.dataset.id), u = document.getElementById('rf-url');
+        if (!n) break;
+        let raw = u ? u.value.trim() : n.url;
+        if (raw && !/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
+        if (!raw) { toast('Cole o link primeiro', 'error'); break; }
+        refSave(n, { url: raw, thumb: '' });
+        toast('Buscando miniatura…');
+        refAutoThumb(n).then((ok) => { if (!ok) toast('Não achei miniatura. Envie uma imagem.', 'error'); });
+        break;
+      }
+      case 'ref-open-task': closeOverlay(); openDrawer(el.dataset.value); break;
+      case 'ref-attach-task': refAttach(el.dataset.id, el.dataset.value); refAfterLink('rf-tq'); break;
+      case 'ref-detach-task': refDetach(el.dataset.id, el.dataset.value); refAfterLink('rf-tq'); break;
+      case 'ref-attach': refAttach(el.dataset.value, drawerId); refAfterLink('d-ref-q'); break;
+      case 'ref-detach': refDetach(el.dataset.value, drawerId); refAfterLink('d-ref-q'); break;
       case 'cl-toggle': {
         const t = getTask(drawerId);
         if (t) { updateTask(t, { checklist: t.checklist.map((c) => (c.id === el.dataset.value ? { ...c, done: !c.done } : c)) }); afterTaskChange(t.id); }
@@ -2774,6 +2807,16 @@
       finRecDateSubmit(form);
     } else if (kind === 'finrecv') {
       finRecvSubmit(form);
+    } else if (kind === 'refadd') {
+      const inp = document.getElementById('ref-url'), parts = (inp ? inp.value : '').split(/\s+/).filter(Boolean);
+      if (!parts.length) return;
+      const ok = parts.map(refAddUrl).filter(Boolean).length;
+      if (inp && ok) { inp.value = ''; }
+      if (ok) { render(); const i = document.getElementById('ref-url'); if (i) i.focus(); if (ok > 1) toast(`${ok} links adicionados`); }
+    } else if (kind === 'refnew') {
+      refNewSubmit(form);
+    } else if (kind === 'ref') {
+      refSubmit(form);
     } else if (kind === 'finmeal') {
       finMealSubmit(form);
     } else if (kind === 'finextra') {
@@ -2851,6 +2894,9 @@
     const el = e.target;
     if (el.closest && el.closest('[data-form="finline"]')) finSplitPreview();
     if (el.id === 'gs-q') { const box = document.getElementById('gs-results'); if (box) { box.innerHTML = searchResults(el.value); box.scrollTop = 0; } }
+    else if (el.id === 'ref-q') { S.refQ = el.value; const box = document.getElementById('ref-body'); if (box) box.innerHTML = refBody(refCurrent()); }
+    else if (el.id === 'd-ref-q') { const t = getTask(drawerId), box = document.getElementById('d-ref-res'); if (t && box) box.innerHTML = refPickResults(el.value, t); }
+    else if (el.id === 'rf-tq') { const box = document.getElementById('rf-tres'); if (box) box.innerHTML = refTaskResults(el.value, el.dataset.ref); }
     else if (el.dataset && el.dataset.fin === 'q') { S.finF.q = el.value; const box = document.getElementById('fin-list-box'); if (box) box.innerHTML = finListHtml(finMonthList(S.finMonth)); }
     else if (el.dataset && el.dataset.filter === 'q') { S.filters.q = el.value; renderTasksArea(); updFilterDot(); }
     else if (el.id === 'accent-custom') { saveAccent({ custom: el.value }); applyAccent(); }
@@ -4392,10 +4438,320 @@
     S.route = { view: 'home' };
     newTaskSheet();
   }
+  /* ---------- Referências (v41): pastas, grupos, projetos e links; podem ser ligados a tarefas ---------- */
+  const REF_KINDS = { folder: { label: 'Pasta', ic: 'folder' }, group: { label: 'Grupo', ic: 'layers' }, project: { label: 'Projeto', ic: 'board' } };
+  const isRefBox = (n) => !!(n && REF_KINDS[n.kind]);
+  const getRef = (id) => S.refs.find((n) => n.id === id);
+  const refKids = (id) => S.refs.filter((n) => (n.parent_id || null) === (id || null));
+  const refBoxes = (id) => refKids(id).filter(isRefBox).sort(byOrder);
+  const refLinks = (id) => refKids(id).filter((n) => !isRefBox(n)).sort((a, b) => byOrder(b, a));
+  const refCurrent = () => { const n = S.route.ref && getRef(S.route.ref); return isRefBox(n) ? n : null; };
+  const taskRefs = (t) => (Array.isArray(t.ref_ids) ? t.ref_ids : []);
+  const refTasks = (id) => realTasks().filter((t) => taskRefs(t).includes(id));
+  const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+  const refImgOk = (s) => (/^(https:\/\/|data:image\/(jpeg|png|webp|gif);base64,)/i.test(s || '') ? s : '');
+  function refDesc(id) {
+    const out = new Set([id]);
+    for (let grew = true; grew;) { grew = false; S.refs.forEach((n) => { if (n.parent_id && out.has(n.parent_id) && !out.has(n.id)) { out.add(n.id); grew = true; } }); }
+    return out;
+  }
+  function refPath(n) {
+    const out = [];
+    for (let c = n, i = 0; c && i < 30; c = getRef(c.parent_id), i++) out.unshift(c);
+    return out;
+  }
+  const refPathText = (n) => refPath(n).map((x) => x.title || hostOf(x.url) || 'Sem título').join(' / ');
+  const refName = (n) => n.title || hostOf(n.url) || 'Sem título';
+  const refRefresh = () => { if (S.route.view === 'refs' && !overlay.firstElementChild) render(); };
+  // Miniatura sem servidor: YouTube e endereços de imagem
+  function refQuickThumb(url) {
+    let u; try { u = new URL(url); } catch (e) { return ''; }
+    const h = u.hostname.replace(/^www\./, '');
+    let id = '';
+    if (h === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
+    else if (/(^|\.)youtube\.com$/.test(h)) id = u.searchParams.get('v') || (u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{6,})/) || [])[1] || '';
+    if (/^[\w-]{6,15}$/.test(id)) return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+    if (/\.(png|jpe?g|gif|webp|avif)$/i.test(u.pathname)) return u.href;
+    return '';
+  }
+  function refNew(kind, parent, fields) {
+    const row = { id: uid(), parent_id: parent || null, kind, title: '', url: '', note: '', thumb: '', position: Date.now(), created_at: nowISO(), updated_at: nowISO(), ...fields };
+    S.refs.push(row);
+    persist('ref_nodes', row);
+    return row;
+  }
+  function refPreview(n) {
+    const pv = document.getElementById('rf-preview'), f = pv && pv.closest('form');
+    if (pv && f && f.dataset.id === n.id) pv.innerHTML = refThumbHTML(n);
+  }
+  function refSave(n, patch) { Object.assign(n, patch, { updated_at: nowISO() }); persist('ref_nodes', n); }
+  // Página do link: busca a imagem de capa pela função /api/thumb (só existe no Cloudflare Pages ligado ao GitHub)
+  async function refAutoThumb(n) {
+    if (!n.url || n.thumb) return false;
+    const q = refQuickThumb(n.url);
+    if (q) { refSave(n, { thumb: q }); refPreview(n); refRefresh(); return true; }
+    try {
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 8000);
+      const res = await fetch('/api/thumb?url=' + encodeURIComponent(n.url), { signal: ctl.signal, headers: { Accept: 'application/json' } });
+      clearTimeout(tm);
+      if (!res.ok || !/json/.test(res.headers.get('content-type') || '')) return false;
+      const d = await res.json();
+      if (!getRef(n.id)) return false;
+      const patch = {};
+      if (!n.thumb && /^https:\/\//i.test(d.image || '') && d.image.length < 1000) patch.thumb = d.image;
+      if (d.title && (!n.title || n.title === hostOf(n.url))) patch.title = String(d.title).slice(0, 120);
+      if (Object.keys(patch).length) { refSave(n, patch); refPreview(n); refRefresh(); }
+      return !!patch.thumb;
+    } catch (e) { return false; /* sem função ou site bloqueou: segue sem miniatura */ }
+  }
+  function refAddUrl(raw) {
+    raw = String(raw || '').trim();
+    if (!raw) return false;
+    if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
+    let u; try { u = new URL(raw); } catch (e) { u = null; }
+    if (!u || !u.hostname.includes('.')) { toast('Link inválido', 'error'); return false; }
+    const cur = refCurrent();
+    const n = refNew('link', cur && cur.id, { title: hostOf(u.href), url: u.href, thumb: refQuickThumb(u.href) });
+    refAutoThumb(n);
+    return true;
+  }
+  // Imagem enviada, colada ou arrastada: reduz no aparelho e guarda dentro da própria referência
+  function refShrink(file) {
+    return new Promise((resolve) => {
+      if (!/^image\//.test(file.type)) { resolve(''); return; }
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const k = Math.min(1, 560 / Math.max(img.width, img.height, 1));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+        const x = c.getContext('2d');
+        x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+        let q = 0.78, out = c.toDataURL('image/jpeg', q);
+        while (out.length > 90000 && q > 0.4) { q -= 0.1; out = c.toDataURL('image/jpeg', q); }
+        resolve(out);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); resolve(''); };
+      img.src = url;
+    });
+  }
+  async function refImageFrom(file, targetId) {
+    const data = await refShrink(file);
+    if (!data) { toast('Não foi possível usar esta imagem', 'error'); return; }
+    const n = targetId && getRef(targetId);
+    if (n) {
+      refSave(n, { thumb: data });
+      refPreview(n); refRefresh();
+    } else {
+      const cur = refCurrent();
+      refNew('link', cur && cur.id, { title: (file.name || 'Imagem').replace(/\.[^.]+$/, '').slice(0, 80), thumb: data });
+      refRefresh();
+      toast('Imagem adicionada');
+    }
+  }
+  function refPickFile(targetId) {
+    const i = document.createElement('input');
+    i.type = 'file'; i.accept = 'image/*'; i.multiple = !targetId;
+    i.onchange = () => { [...(i.files || [])].forEach((f) => refImageFrom(f, targetId)); };
+    i.click();
+  }
+  const refThumbHTML = (n) => {
+    const src = refImgOk(n.thumb);
+    return `<span class="ref-ph">${icon(isRefBox(n) ? REF_KINDS[n.kind].ic : n.url ? 'link' : 'image', 22)}</span>${src ? `<img class="ref-img" src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ''}`;
+  };
+  function refBoxCard(n) {
+    const k = REF_KINDS[n.kind], c = refKids(n.id).length;
+    return `<div class="ref-card box"><a class="ref-box-main" href="#/referencias/${n.id}"><span class="ref-box-ico">${icon(k.ic, 20)}</span><span class="ref-txt"><b>${esc(refName(n))}</b><small>${k.label} · ${plural(c, 'item', 'itens')}</small></span></a>
+      <button type="button" class="icon-btn sm" data-action="ref-edit" data-id="${n.id}" aria-label="Editar ${esc(refName(n))}">${icon('edit', 15)}</button></div>`;
+  }
+  function refLinkCard(n, showPath) {
+    const h = hostOf(n.url), nt = refTasks(n.id).length;
+    const th = `<span class="ref-th">${refThumbHTML(n)}</span>`;
+    return `<article class="ref-card link">
+      ${n.url ? `<a class="ref-thumb" href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener noreferrer" aria-label="Abrir ${esc(refName(n))}">${th}</a>` : `<button type="button" class="ref-thumb" data-action="ref-edit" data-id="${n.id}" aria-label="Editar ${esc(refName(n))}">${th}</button>`}
+      <div class="ref-info"><button type="button" class="ref-title" data-action="ref-edit" data-id="${n.id}">${esc(refName(n))}</button>
+        <small>${esc([showPath && n.parent_id ? refPathText(getRef(n.parent_id)) : '', h, nt ? plural(nt, 'tarefa', 'tarefas') : ''].filter(Boolean).join(' · ') || 'Imagem')}</small></div></article>`;
+  }
+  function refBody(cur) {
+    const q = S.refQ.trim().toLowerCase();
+    if (q) {
+      const hit = S.refs.filter((n) => [n.title, n.url, n.note, refPathText(n)].join(' ').toLowerCase().includes(q)).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      return hit.length ? `<div class="ref-grid">${hit.map((n) => (isRefBox(n) ? refBoxCard(n) : refLinkCard(n, true))).join('')}</div>` : '<div class="card empty sm"><p>Nenhuma referência encontrada.</p></div>';
+    }
+    const boxes = refBoxes(cur && cur.id), links = refLinks(cur && cur.id);
+    if (!boxes.length && !links.length) {
+      return `<div class="card empty"><p>${cur ? 'Esta pasta está vazia.' : 'Nenhuma referência ainda.'}</p><p class="sub">Cole um link acima, cole ou arraste uma imagem, ou crie uma pasta para organizar.</p></div>`;
+    }
+    return `${boxes.length ? `<div class="ref-grid boxes">${boxes.map(refBoxCard).join('')}</div>` : ''}${links.length ? `<div class="ref-grid">${links.map((n) => refLinkCard(n, false)).join('')}</div>` : ''}`;
+  }
+  function refsView() {
+    const cur = refCurrent(), path = cur ? refPath(cur) : [];
+    return `${cur ? `<nav class="ref-crumbs" aria-label="Caminho"><a class="crumb" href="#/referencias">${icon('chev', 13)}Referências</a>${path.slice(0, -1).map((x) => `<a class="crumb" href="#/referencias/${x.id}">${icon('chev', 13)}${esc(refName(x))}</a>`).join('')}</nav>` : ''}
+      <div class="page-head"><div><h1>${cur ? esc(refName(cur)) : 'Referências'}</h1><p class="sub">${cur ? REF_KINDS[cur.kind].label : 'Links, imagens, pastas, grupos e projetos'}</p></div>
+        ${cur ? `<button type="button" class="btn ghost" data-action="ref-edit" data-id="${cur.id}">${icon('edit', 16)}Editar</button>` : ''}</div>
+      <form class="ref-add" data-form="refadd"><input class="input" id="ref-url" placeholder="Cole links e pressione Enter" aria-label="Novo link" autocomplete="off" inputmode="url"><button type="submit" class="btn primary">Adicionar</button></form>
+      <div class="ref-tools">
+        <button type="button" class="btn sm" data-action="ref-new" data-value="folder">${icon('folder', 15)}Pasta</button>
+        <button type="button" class="btn sm" data-action="ref-new" data-value="group">${icon('layers', 15)}Grupo</button>
+        <button type="button" class="btn sm" data-action="ref-new" data-value="project">${icon('board', 15)}Projeto</button>
+        <button type="button" class="btn sm" data-action="ref-pick-file">${icon('image', 15)}Imagem</button>
+        <label class="search ref-search">${icon('search', 15)}<input id="ref-q" type="search" placeholder="Buscar referências" value="${esc(S.refQ)}" aria-label="Buscar referências"></label>
+      </div>
+      <div id="ref-body">${refBody(cur)}</div>`;
+  }
+  function refTreeOptions(exclude, sel) {
+    const out = [`<option value="">Raiz (Referências)</option>`];
+    const walk = (id, depth) => refBoxes(id).forEach((n) => {
+      if (exclude && exclude.has(n.id)) return;
+      out.push(`<option value="${n.id}" ${sel === n.id ? 'selected' : ''}>${'  '.repeat(depth)}${esc(refName(n))}</option>`);
+      walk(n.id, depth + 1);
+    });
+    walk(null, 0);
+    return out.join('');
+  }
+  function refTasksBlock(n) {
+    const ts = refTasks(n.id);
+    return `<div class="field" id="rf-tasks"><span class="lbl">Tarefas ligadas${ts.length ? `<small>${ts.length}</small>` : ''}</span>
+      ${ts.map((t) => { const p = getProject(t.project_id); return `<div class="link-item"><button type="button" class="ref-open" data-action="ref-open-task" data-value="${t.id}">${esc(t.title)}</button>${p ? `<small class="ref-sub">${esc(p.name)}</small>` : ''}<button type="button" class="icon-btn sm" data-action="ref-detach-task" data-id="${n.id}" data-value="${t.id}" aria-label="Desligar a tarefa ${esc(t.title)}">${icon('x', 14)}</button></div>`; }).join('')}
+      <input class="input" id="rf-tq" data-ref="${n.id}" placeholder="Buscar tarefa para ligar" aria-label="Buscar tarefa para ligar" autocomplete="off">
+      <div class="ref-res" id="rf-tres"></div></div>`;
+  }
+  function refTaskResults(q, refId) {
+    q = q.trim().toLowerCase();
+    const linked = new Set(refTasks(refId).map((t) => t.id));
+    const list = activeTasks().filter((t) => !linked.has(t.id) && (!q || `${t.title} ${(getProject(t.project_id) || {}).name || ''}`.toLowerCase().includes(q)))
+      .sort((a, b) => (a.status === 'done') - (b.status === 'done') || b.updated_at.localeCompare(a.updated_at)).slice(0, 8);
+    return list.map((t) => `<button type="button" class="ref-res-row" data-action="ref-attach-task" data-id="${refId}" data-value="${t.id}"><span>${esc(t.title)}</span><small>${esc((getProject(t.project_id) || {}).name || '')}</small></button>`).join('') || '<p class="ref-none">Nenhuma tarefa encontrada.</p>';
+  }
+  function refDialog(n, kind, parent) {
+    const isNew = !n, box = isNew ? true : isRefBox(n), link = !box;
+    if (isNew) {
+      blurIn(overlay);
+      overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="dialog" aria-label="Novo(a) ${REF_KINDS[kind].label.toLowerCase()}"><h2>${kind === 'folder' ? 'Nova pasta' : kind === 'group' ? 'Novo grupo' : 'Novo projeto'}</h2>
+        <form data-form="refnew" data-kind="${kind}" data-parent="${parent || ''}">
+          <div class="field"><label for="rf-title">Nome</label><input class="input" id="rf-title" name="title" maxlength="120" required autocomplete="off"></div>
+          <div class="acts"><span></span><div class="r"><button type="button" class="btn" data-action="close-overlay">Cancelar</button><button class="btn primary" type="submit">Criar</button></div></div>
+        </form></div></div>`;
+      setTimeout(() => { const i = document.getElementById('rf-title'); if (i) i.focus(); }, 30);
+      return;
+    }
+    const sub = box ? refDesc(n.id) : null;
+    blurIn(overlay);
+    overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog ref-dlg" role="dialog" aria-label="Editar ${box ? REF_KINDS[n.kind].label.toLowerCase() : 'referência'}"><h2>${box ? `Editar ${REF_KINDS[n.kind].label.toLowerCase()}` : 'Editar referência'}</h2>
+      <form data-form="ref" data-id="${n.id}">
+        <div class="field"><label for="rf-title">Título</label><input class="input" id="rf-title" name="title" maxlength="120" value="${esc(n.title)}" ${box ? 'required' : ''} autocomplete="off"></div>
+        ${link ? `<div class="field"><label for="rf-url">Link</label><input class="input" id="rf-url" name="url" inputmode="url" placeholder="https://" value="${esc(n.url)}" autocomplete="off"></div>
+        <div class="field"><span class="lbl">Miniatura</span><div class="ref-th-edit"><span class="ref-th" id="rf-preview">${refThumbHTML(n)}</span>
+          <div class="ref-th-btns"><button type="button" class="btn sm" data-action="ref-pick-file" data-id="${n.id}">Enviar imagem</button><button type="button" class="btn sm" data-action="ref-fetch-thumb" data-id="${n.id}">Buscar do link</button><button type="button" class="btn sm" data-action="ref-clear-thumb" data-id="${n.id}">Remover</button></div></div></div>` : ''}
+        <div class="field"><label for="rf-note">Nota</label><textarea class="textarea" id="rf-note" name="note" rows="3" maxlength="600" placeholder="Por que esta referência importa?">${esc(n.note)}</textarea></div>
+        <div class="field"><label for="rf-parent">Dentro de</label><select class="select" id="rf-parent" name="parent">${refTreeOptions(sub, n.parent_id || '')}</select></div>
+        ${refTasksBlock(n)}
+        <div class="acts"><button type="button" class="btn danger ghost" data-action="ref-delete" data-id="${n.id}">Excluir</button><div class="r"><button type="button" class="btn" data-action="close-overlay">Cancelar</button><button class="btn primary" type="submit">Salvar</button></div></div>
+      </form></div></div>`;
+  }
+  function refSubmit(form) {
+    const f = new FormData(form), n = getRef(form.dataset.id);
+    if (!n) return;
+    const title = String(f.get('title') || '').trim().slice(0, 120), patch = { title, note: String(f.get('note') || '').trim().slice(0, 600) };
+    if (isRefBox(n) && !title) { toast('Dê um nome', 'error'); return; }
+    if (!isRefBox(n)) {
+      let raw = String(f.get('url') || '').trim();
+      if (raw && !/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
+      if (raw) { try { raw = new URL(raw).href; } catch (e) { toast('Link inválido', 'error'); return; } }
+      patch.url = raw;
+      if (!title) patch.title = hostOf(raw);
+    }
+    const parent = String(f.get('parent') || '') || null;
+    if (parent !== (n.parent_id || null) && !(parent && refDesc(n.id).has(parent))) patch.parent_id = parent;
+    refSave(n, patch);
+    if (patch.url && !n.thumb) refAutoThumb(n);
+    closeOverlay(); render();
+  }
+  function refNewSubmit(form) {
+    const f = new FormData(form), title = String(f.get('title') || '').trim().slice(0, 120);
+    if (!title) { toast('Dê um nome', 'error'); return; }
+    refNew(form.dataset.kind, form.dataset.parent || null, { title });
+    closeOverlay(); render();
+  }
+  function refDelete(id) {
+    const n = getRef(id);
+    if (!n) return;
+    const gone = refDesc(id), rows = S.refs.filter((x) => gone.has(x.id));
+    const aff = S.tasks.filter((t) => taskRefs(t).some((x) => gone.has(x))).map((t) => [t, t.ref_ids]);
+    S.refs = S.refs.filter((x) => !gone.has(x.id));
+    aff.forEach(([t]) => { t.ref_ids = t.ref_ids.filter((x) => !gone.has(x)); });
+    closeOverlay();
+    if (S.route.view === 'refs' && S.route.ref && gone.has(S.route.ref)) location.hash = n.parent_id ? `#/referencias/${n.parent_id}` : '#/referencias';
+    else render();
+    undoable(`${isRefBox(n) ? REF_KINDS[n.kind].label : 'Referência'} excluída${rows.length > 1 ? ` (${plural(rows.length, 'item', 'itens')})` : ''}`, () => {
+      S.refs.push(...rows);
+      aff.forEach(([t, old]) => { t.ref_ids = old; });
+      render();
+    }, () => { removeRow('ref_nodes', id); aff.forEach(([t]) => persist('tasks', t)); });
+  }
+  // Ligação referência ↔ tarefa (fica na tarefa: ref_ids)
+  function refAfterLink(focusId) {
+    if (drawerId) refreshDrawer();
+    const box = document.getElementById('rf-tasks'), n = box && getRef(document.getElementById('rf-tq').dataset.ref);
+    if (box && n) { box.outerHTML = refTasksBlock(n); }
+    render();
+    const i = document.getElementById(focusId); if (i) i.focus();
+  }
+  function refAttach(refId, taskId) {
+    const t = getTask(taskId);
+    if (!t || !getRef(refId) || taskRefs(t).includes(refId)) return;
+    updateTask(t, { ref_ids: [...taskRefs(t), refId] });
+  }
+  function refDetach(refId, taskId) {
+    const t = getTask(taskId);
+    if (t) updateTask(t, { ref_ids: taskRefs(t).filter((x) => x !== refId) });
+  }
+  function refOpenEl(n) {
+    const name = esc(refName(n));
+    if (isRefBox(n)) return `<a class="ref-open" href="#/referencias/${n.id}" data-action="close-overlay">${name}<small>${REF_KINDS[n.kind].label}</small></a>`;
+    if (n.url) return `<a class="ref-open" href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener noreferrer">${name}<small>${esc(hostOf(n.url))}</small></a>`;
+    return `<a class="ref-open" href="#/referencias${n.parent_id ? '/' + n.parent_id : ''}" data-action="close-overlay">${name}<small>Imagem</small></a>`;
+  }
+  function refDrawerHTML(t) {
+    const list = taskRefs(t).map(getRef).filter(Boolean);
+    return `${list.map((n) => `<div class="link-item ref-li"><span class="ref-th xs">${refThumbHTML(n)}</span>${refOpenEl(n)}<button type="button" class="icon-btn sm" data-action="ref-detach" data-value="${n.id}" aria-label="Desligar ${esc(refName(n))}">${icon('x', 14)}</button></div>`).join('')}
+      <input class="input ref-pick" id="d-ref-q" placeholder="${S.refs.length ? 'Buscar referência para ligar' : 'Nenhuma referência criada ainda'}" aria-label="Buscar referência para ligar" autocomplete="off" ${S.refs.length ? '' : 'disabled'}>
+      <div class="ref-res" id="d-ref-res"></div>
+      <a class="link-btn" href="#/referencias" data-action="close-overlay">Abrir referências</a>`;
+  }
+  function refPickResults(q, t) {
+    q = q.trim().toLowerCase();
+    const have = new Set(taskRefs(t));
+    const list = S.refs.filter((n) => !have.has(n.id) && (!q || [n.title, n.url, n.note, refPathText(n)].join(' ').toLowerCase().includes(q)))
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 8);
+    return list.map((n) => `<button type="button" class="ref-res-row" data-action="ref-attach" data-value="${n.id}"><span class="ref-th xs">${refThumbHTML(n)}</span><span class="grow">${esc(refName(n))}</span><small>${esc(isRefBox(n) ? REF_KINDS[n.kind].label : hostOf(n.url) || 'Imagem')}</small></button>`).join('') || '<p class="ref-none">Nenhuma referência encontrada.</p>';
+  }
+  // Imagem que não carrega some e deixa só o ícone
+  document.addEventListener('error', (e) => { if (e.target && e.target.classList && e.target.classList.contains('ref-img')) e.target.remove(); }, true);
+  document.addEventListener('paste', (e) => {
+    if (S.route.view !== 'refs' || overlay.firstElementChild) return;
+    const imgs = [...((e.clipboardData && e.clipboardData.files) || [])].filter((f) => /^image\//.test(f.type));
+    if (imgs.length) { e.preventDefault(); imgs.forEach((f) => refImageFrom(f, null)); return; }
+    if (e.target.closest && e.target.closest('input, textarea')) return;
+    const txt = ((e.clipboardData && e.clipboardData.getData('text')) || '').trim();
+    if (/^https?:\/\/\S+$/i.test(txt)) { e.preventDefault(); if (refAddUrl(txt)) refRefresh(); }
+  });
+  document.addEventListener('dragover', (e) => { if (S.route.view === 'refs' && !overlay.firstElementChild && e.dataTransfer && [...e.dataTransfer.types].some((x) => x === 'Files' || x === 'text/uri-list')) e.preventDefault(); });
+  document.addEventListener('drop', (e) => {
+    if (S.route.view !== 'refs' || overlay.firstElementChild || !e.dataTransfer) return;
+    const imgs = [...e.dataTransfer.files].filter((f) => /^image\//.test(f.type));
+    const uri = (e.dataTransfer.getData('text/uri-list') || '').split('\n').find((x) => /^https?:\/\//i.test(x));
+    if (!imgs.length && !uri) return;
+    e.preventDefault();
+    if (imgs.length) imgs.forEach((f) => refImageFrom(f, null));
+    else if (refAddUrl(uri)) refRefresh();
+  });
+
   function parseRoute() {
     const parts = location.hash.replace(/^#\/?/, '').split('/');
     if (parts[0] === 'pomodoro') return { view: 'pomodoro' };
     if (parts[0] === 'revisao') return { view: 'review' };
+    if (parts[0] === 'referencias') return { view: 'refs', ref: parts[1] || null };
     if (parts[0] === 'financas') return { view: 'finance', item: parts[1] === 'item' && parts[2] ? parts[2] : null };
     if (parts[0] === 'nova') { pendingNew = true; return { view: 'home' }; }
     if (parts[0] === 'p' && parts[1]) return { view: 'project', id: parts[1], tab: ['board', 'activity'].includes(parts[2]) ? parts[2] : 'list' };
@@ -4406,6 +4762,7 @@
     S.route = parseRoute();
     S.sidebarOpen = false;
     S.homeEdit = false;
+    S.refQ = '';
     if (!(prev.view === 'project' && S.route.view === 'project' && prev.id === S.route.id)) {
       S.filters = { q: '', priority: 'all', label: 'all', ms: 'all', due: 'all' };
       S.boardDoneAll = false;
