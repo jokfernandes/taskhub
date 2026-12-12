@@ -141,10 +141,22 @@ create table if not exists public.ref_nodes (
   note text not null default '',
   thumb text not null default '',
   position double precision not null default 0,
+  x double precision,
+  y double precision,
+  w double precision,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 create index if not exists ref_nodes_parent_idx on public.ref_nodes (parent_id);
+create table if not exists public.ref_edges (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  a uuid not null references public.ref_nodes(id) on delete cascade,
+  b uuid not null references public.ref_nodes(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+create index if not exists ref_edges_a_idx on public.ref_edges (a);
+create index if not exists ref_edges_b_idx on public.ref_edges (b);
 create index if not exists finance_meal_item_idx on public.finance_meal (item_id);
 create index if not exists finance_receipts_item_idx on public.finance_receipts (item_id);
 create index if not exists finance_receipts_line_idx on public.finance_receipts (line_id);
@@ -156,7 +168,7 @@ create index if not exists milestones_project_idx on public.milestones (project_
 do $$
 declare t text;
 begin
-  foreach t in array array['projects','tasks','milestones','activity','water_log','finance_items','finance_payments','finance_lines','finance_receipts','finance_meal','ref_nodes'] loop
+  foreach t in array array['projects','tasks','milestones','activity','water_log','finance_items','finance_payments','finance_lines','finance_receipts','finance_meal','ref_nodes','ref_edges'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "%s_own" on public.%I', t, t);
     execute format(

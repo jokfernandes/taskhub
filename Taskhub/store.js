@@ -14,7 +14,7 @@
       })
     : null;
 
-  const empty = () => ({ projects: [], tasks: [], activity: [], water_log: [], milestones: [], finance_items: [], finance_payments: [], finance_lines: [], finance_receipts: [], finance_meal: [], ref_nodes: [] });
+  const empty = () => ({ projects: [], tasks: [], activity: [], water_log: [], milestones: [], finance_items: [], finance_payments: [], finance_lines: [], finance_receipts: [], finance_meal: [], ref_nodes: [], ref_edges: [] });
 
   const local = {
     read() {
@@ -50,6 +50,7 @@
       const nodes = data.ref_nodes || [], gone = new Set([id]);
       for (let grew = true; grew;) { grew = false; nodes.forEach((n) => { if (n.parent_id && gone.has(n.parent_id) && !gone.has(n.id)) { gone.add(n.id); grew = true; } }); }
       data.ref_nodes = nodes.filter((n) => !gone.has(n.id));
+      data.ref_edges = (data.ref_edges || []).filter((x) => !gone.has(x.a) && !gone.has(x.b));
       data.tasks.forEach((t) => { if (Array.isArray(t.ref_ids) && t.ref_ids.some((x) => gone.has(x))) t.ref_ids = t.ref_ids.filter((x) => !gone.has(x)); });
     }
     if (table === 'milestones') data.tasks.forEach((t) => { if (t.milestone_id === id) t.milestone_id = null; });
@@ -296,7 +297,7 @@
       return applyQueue(data);
     },
     async fetchAll() {
-      const [projects, tasks, activity, water_log, milestones, finance_items, finance_payments, finance_lines, finance_receipts, finance_meal, ref_nodes] = await Promise.all([
+      const [projects, tasks, activity, water_log, milestones, finance_items, finance_payments, finance_lines, finance_receipts, finance_meal, ref_nodes, ref_edges] = await Promise.all([
         all('projects', 'created_at'),
         all('tasks', 'created_at'),
         sb.from('activity').select('*').order('created_at', { ascending: false }).limit(500).then(check),
@@ -307,9 +308,10 @@
         soft(all('finance_lines', 'created_at')),
         soft(all('finance_receipts', 'created_at')),
         soft(all('finance_meal', 'created_at')),
-        soft(all('ref_nodes', 'created_at'))
+        soft(all('ref_nodes', 'created_at')),
+        soft(all('ref_edges', 'created_at'))
       ]);
-      return { projects, tasks, activity, water_log, milestones, finance_items, finance_payments, finance_lines, finance_receipts, finance_meal, ref_nodes };
+      return { projects, tasks, activity, water_log, milestones, finance_items, finance_payments, finance_lines, finance_receipts, finance_meal, ref_nodes, ref_edges };
     },
 
     async save(table, row) {
@@ -394,7 +396,8 @@
           finance_lines: state.finLines,
           finance_receipts: state.finRecs,
           finance_meal: state.finMeal,
-          ref_nodes: state.refs
+          ref_nodes: state.refs,
+          ref_edges: state.refEdges
         },
         null,
         2

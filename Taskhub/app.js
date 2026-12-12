@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'v41'; // mesmo número do CACHE no sw.js
+  const VERSION = 'v42'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -138,7 +138,7 @@
 
   /* ---------- estado ---------- */
   const S = {
-    projects: [], tasks: [], activity: [], milestones: [], refs: [], refQ: '', water: [], finItems: [], finPays: [], finLines: [], finRecs: [], finMeal: [], finTab: 'month', finF: { q: '', type: 'all', status: 'all', sort: 'due' }, finMonth: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })(), user: null, loading: true, loadError: false,
+    projects: [], tasks: [], activity: [], milestones: [], refs: [], refEdges: [], water: [], finItems: [], finPays: [], finLines: [], finRecs: [], finMeal: [], finTab: 'month', finF: { q: '', type: 'all', status: 'all', sort: 'due' }, finMonth: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })(), user: null, loading: true, loadError: false,
     hideValues: (() => { try { return localStorage.getItem('taskhub:hidevalues') === '1'; } catch (e) { return false; } })(),
     heatDay: null, justDone: null, waterEdit: false, filtersOpen: false, boardTab: 'todo',
     sort: (() => { try { const v = localStorage.getItem('taskhub:sort'); return SORTS[v] ? v : 'priority'; } catch (e) { return 'priority'; } })(),
@@ -243,6 +243,7 @@
     S.finRecs = (data.finance_receipts || []).map((r) => ({ ...r, amount: Number(r.amount) || 0 }));
     S.finMeal = (data.finance_meal || []).map((r) => ({ ...r, amount: Number(r.amount) || 0 }));
     S.refs = data.ref_nodes || [];
+    S.refEdges = data.ref_edges || [];
     S.tasks = (data.tasks || []).map((t) => ({
       labels: [], checklist: [], time_spent: 0, timer_started_at: null, recurrence: null, recur_next: null, recur_source: null,
       ...t,
@@ -782,7 +783,7 @@
     let d;
     try { d = JSON.parse(await file.text()); } catch (e) { toast('Arquivo inválido.', 'error'); return; }
     const pick = (k) => (Array.isArray(d[k]) ? d[k].filter((r) => r && r.id).map((r) => { const { user_id, ...row } = r; return row; }) : []);
-    const set = { projects: pick('projects'), milestones: pick('milestones'), tasks: pick('tasks'), activity: pick('activity'), water_log: pick('water_log'), finance_items: pick('finance_items'), finance_payments: pick('finance_payments'), finance_lines: pick('finance_lines'), finance_receipts: pick('finance_receipts'), finance_meal: pick('finance_meal'), ref_nodes: pick('ref_nodes') };
+    const set = { projects: pick('projects'), milestones: pick('milestones'), tasks: pick('tasks'), activity: pick('activity'), water_log: pick('water_log'), finance_items: pick('finance_items'), finance_payments: pick('finance_payments'), finance_lines: pick('finance_lines'), finance_receipts: pick('finance_receipts'), finance_meal: pick('finance_meal'), ref_nodes: pick('ref_nodes'), ref_edges: pick('ref_edges') };
     set.projects.sort((a, b) => (a.parent_id ? 1 : 0) - (b.parent_id ? 1 : 0));
     { // pastas antes do que está dentro delas
       const by = new Map(set.ref_nodes.map((n) => [n.id, n])), depth = (n) => { let d = 0; for (let c = n; c && c.parent_id && by.has(c.parent_id) && d < 30; c = by.get(c.parent_id)) d++; return d; };
@@ -1887,6 +1888,7 @@
 
     updFab();
     fitHeat();
+    if (S.route.view === 'refs') mbAfterRender();
     if (keep) {
       const el = document.getElementById(keep.id);
       if (el) { el.focus(); el.value = keep.v; try { el.setSelectionRange(keep.s, keep.e); } catch (e) {} }
@@ -2690,6 +2692,13 @@
       case 'ref-new': refDialog(null, el.dataset.value, S.route.ref || ''); break;
       case 'ref-edit': { const n = getRef(el.dataset.id); if (n) refDialog(n); break; }
       case 'ref-delete': refDelete(el.dataset.id); break;
+      case 'mb-del': if (mb.sel && mb.sel.t === 'i') refDelete(mb.sel.id); break;
+      case 'mb-edge-del': if (mb.sel && mb.sel.t === 'e') mbEdgeDel(mb.sel.id); break;
+      case 'mb-enter': if (mb.sel && mb.sel.t === 'i') location.hash = `#/referencias/${mb.sel.id}`; break;
+      case 'mb-link': if (mb.sel && mb.sel.t === 'i') { mb.linkFrom = mb.sel.id; mbHint(); } break;
+      case 'mb-link-cancel': mb.linkFrom = null; mbHint(); break;
+      case 'mb-fit': mbFit(); break;
+      case 'mb-zoom-in': case 'mb-zoom-out': { const bx = mbEl(); if (bx && mb.view) mbZoomAt(bx.clientWidth / 2, bx.clientHeight / 2, mb.view.z * (el.dataset.action === 'mb-zoom-in' ? 1.25 : 0.8)); break; }
       case 'ref-pick-file': refPickFile(el.dataset.id || null); break;
       case 'ref-clear-thumb': { const n = getRef(el.dataset.id); if (n) { refSave(n, { thumb: '' }); refPreview(n); refRefresh(); } break; }
       case 'ref-fetch-thumb': {
@@ -2810,7 +2819,7 @@
     } else if (kind === 'refadd') {
       const inp = document.getElementById('ref-url'), parts = (inp ? inp.value : '').split(/\s+/).filter(Boolean);
       if (!parts.length) return;
-      const ok = parts.map(refAddUrl).filter(Boolean).length;
+      const ok = parts.map((u) => refAddUrl(u)).filter(Boolean).length;
       if (inp && ok) { inp.value = ''; }
       if (ok) { render(); const i = document.getElementById('ref-url'); if (i) i.focus(); if (ok > 1) toast(`${ok} links adicionados`); }
     } else if (kind === 'refnew') {
@@ -2894,7 +2903,6 @@
     const el = e.target;
     if (el.closest && el.closest('[data-form="finline"]')) finSplitPreview();
     if (el.id === 'gs-q') { const box = document.getElementById('gs-results'); if (box) { box.innerHTML = searchResults(el.value); box.scrollTop = 0; } }
-    else if (el.id === 'ref-q') { S.refQ = el.value; const box = document.getElementById('ref-body'); if (box) box.innerHTML = refBody(refCurrent()); }
     else if (el.id === 'd-ref-q') { const t = getTask(drawerId), box = document.getElementById('d-ref-res'); if (t && box) box.innerHTML = refPickResults(el.value, t); }
     else if (el.id === 'rf-tq') { const box = document.getElementById('rf-tres'); if (box) box.innerHTML = refTaskResults(el.value, el.dataset.ref); }
     else if (el.dataset && el.dataset.fin === 'q') { S.finF.q = el.value; const box = document.getElementById('fin-list-box'); if (box) box.innerHTML = finListHtml(finMonthList(S.finMonth)); }
@@ -4444,7 +4452,6 @@
   const getRef = (id) => S.refs.find((n) => n.id === id);
   const refKids = (id) => S.refs.filter((n) => (n.parent_id || null) === (id || null));
   const refBoxes = (id) => refKids(id).filter(isRefBox).sort(byOrder);
-  const refLinks = (id) => refKids(id).filter((n) => !isRefBox(n)).sort((a, b) => byOrder(b, a));
   const refCurrent = () => { const n = S.route.ref && getRef(S.route.ref); return isRefBox(n) ? n : null; };
   const taskRefs = (t) => (Array.isArray(t.ref_ids) ? t.ref_ids : []);
   const refTasks = (id) => realTasks().filter((t) => taskRefs(t).includes(id));
@@ -4461,8 +4468,8 @@
     return out;
   }
   const refPathText = (n) => refPath(n).map((x) => x.title || hostOf(x.url) || 'Sem título').join(' / ');
-  const refName = (n) => n.title || hostOf(n.url) || 'Sem título';
-  const refRefresh = () => { if (S.route.view === 'refs' && !overlay.firstElementChild) render(); };
+  const refName = (n) => (n.kind === 'text' ? String(n.note || '').split('\n')[0].slice(0, 40) || 'Texto' : n.title || hostOf(n.url) || 'Sem título');
+  const refRefresh = () => { if (S.route.view === 'refs' && !overlay.firstElementChild && !mb.g) render(); };
   // Miniatura sem servidor: YouTube e endereços de imagem
   function refQuickThumb(url) {
     let u; try { u = new URL(url); } catch (e) { return ''; }
@@ -4475,7 +4482,7 @@
     return '';
   }
   function refNew(kind, parent, fields) {
-    const row = { id: uid(), parent_id: parent || null, kind, title: '', url: '', note: '', thumb: '', position: Date.now(), created_at: nowISO(), updated_at: nowISO(), ...fields };
+    const row = { id: uid(), parent_id: parent || null, kind, title: '', url: '', note: '', thumb: '', position: Date.now(), x: null, y: null, w: null, created_at: nowISO(), updated_at: nowISO(), ...fields };
     S.refs.push(row);
     persist('ref_nodes', row);
     return row;
@@ -4504,14 +4511,15 @@
       return !!patch.thumb;
     } catch (e) { return false; /* sem função ou site bloqueou: segue sem miniatura */ }
   }
-  function refAddUrl(raw) {
+  function refAddUrl(raw, pos) {
     raw = String(raw || '').trim();
     if (!raw) return false;
     if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
     let u; try { u = new URL(raw); } catch (e) { u = null; }
     if (!u || !u.hostname.includes('.')) { toast('Link inválido', 'error'); return false; }
     const cur = refCurrent();
-    const n = refNew('link', cur && cur.id, { title: hostOf(u.href), url: u.href, thumb: refQuickThumb(u.href) });
+    const sp = mbSpot(MB_W.link, pos);
+    const n = refNew('link', cur && cur.id, { title: hostOf(u.href), url: u.href, thumb: refQuickThumb(u.href), x: sp.x, y: sp.y });
     refAutoThumb(n);
     return true;
   }
@@ -4535,7 +4543,7 @@
       img.src = url;
     });
   }
-  async function refImageFrom(file, targetId) {
+  async function refImageFrom(file, targetId, pos) {
     const data = await refShrink(file);
     if (!data) { toast('Não foi possível usar esta imagem', 'error'); return; }
     const n = targetId && getRef(targetId);
@@ -4544,7 +4552,8 @@
       refPreview(n); refRefresh();
     } else {
       const cur = refCurrent();
-      refNew('link', cur && cur.id, { title: (file.name || 'Imagem').replace(/\.[^.]+$/, '').slice(0, 80), thumb: data });
+      const sp = mbSpot(MB_W.image, pos);
+      refNew('link', cur && cur.id, { title: (file.name || 'Imagem').replace(/\.[^.]+$/, '').slice(0, 80), thumb: data, x: sp.x, y: sp.y });
       refRefresh();
       toast('Imagem adicionada');
     }
@@ -4557,48 +4566,321 @@
   }
   const refThumbHTML = (n) => {
     const src = refImgOk(n.thumb);
-    return `<span class="ref-ph">${icon(isRefBox(n) ? REF_KINDS[n.kind].ic : n.url ? 'link' : 'image', 22)}</span>${src ? `<img class="ref-img" src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ''}`;
+    return `<span class="ref-ph">${icon(isRefBox(n) ? REF_KINDS[n.kind].ic : n.kind === 'text' ? 'edit' : n.url ? 'link' : 'image', 22)}</span>${src ? `<img class="ref-img" src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ''}`;
   };
-  function refBoxCard(n) {
-    const k = REF_KINDS[n.kind], c = refKids(n.id).length;
-    return `<div class="ref-card box"><a class="ref-box-main" href="#/referencias/${n.id}"><span class="ref-box-ico">${icon(k.ic, 20)}</span><span class="ref-txt"><b>${esc(refName(n))}</b><small>${k.label} · ${plural(c, 'item', 'itens')}</small></span></a>
-      <button type="button" class="icon-btn sm" data-action="ref-edit" data-id="${n.id}" aria-label="Editar ${esc(refName(n))}">${icon('edit', 15)}</button></div>`;
+  /* ---------- Quadro livre (moodboard) ---------- */
+  const MB_W = { link: 240, image: 240, text: 220, box: 220 };
+  const SHAPE_LABEL = { link: 'Link', image: 'Imagem', text: 'Texto', box: 'Pasta' };
+  const mb = { key: null, view: null, sel: null, linkFrom: null, g: null, ptrs: new Map(), kt: 0, vt: 0, raf: 0 };
+  const mbViews = (() => { try { return JSON.parse(localStorage.getItem('taskhub:mbview') || '{}') || {}; } catch (e) { return {}; } })();
+  const mbEl = () => document.getElementById('mb');
+  const mbWorld = () => document.getElementById('mb-world');
+  const mbItemEl = (id) => { const w = mbWorld(); return w && w.querySelector(`.mb-item[data-id="${id}"]`); };
+  const refShape = (n) => (isRefBox(n) ? 'box' : n.kind === 'text' ? 'text' : !n.url && n.thumb ? 'image' : 'link');
+  const itemW = (n) => n.w || MB_W[refShape(n)];
+  const refKindLabel = (n) => (isRefBox(n) ? REF_KINDS[n.kind].label : n.kind === 'text' ? 'Texto' : n.url ? hostOf(n.url) : 'Imagem');
+  // Itens sem posição (criados na v41 ou movidos de pasta) ganham um lugar em grade abaixo do que já existe
+  function mbPlaceNew(boardId) {
+    const items = refKids(boardId), un = items.filter((n) => n.x == null || n.y == null);
+    if (!un.length) return;
+    const placed = items.filter((n) => n.x != null && n.y != null);
+    const top = placed.length ? Math.max(...placed.map((n) => n.y)) + 280 : 40;
+    un.sort(byOrder).forEach((n, i) => refSave(n, { x: 40 + (i % 4) * 270, y: top + Math.floor(i / 4) * 250 }));
   }
-  function refLinkCard(n, showPath) {
-    const h = hostOf(n.url), nt = refTasks(n.id).length;
-    const th = `<span class="ref-th">${refThumbHTML(n)}</span>`;
-    return `<article class="ref-card link">
-      ${n.url ? `<a class="ref-thumb" href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener noreferrer" aria-label="Abrir ${esc(refName(n))}">${th}</a>` : `<button type="button" class="ref-thumb" data-action="ref-edit" data-id="${n.id}" aria-label="Editar ${esc(refName(n))}">${th}</button>`}
-      <div class="ref-info"><button type="button" class="ref-title" data-action="ref-edit" data-id="${n.id}">${esc(refName(n))}</button>
-        <small>${esc([showPath && n.parent_id ? refPathText(getRef(n.parent_id)) : '', h, nt ? plural(nt, 'tarefa', 'tarefas') : ''].filter(Boolean).join(' · ') || 'Imagem')}</small></div></article>`;
-  }
-  function refBody(cur) {
-    const q = S.refQ.trim().toLowerCase();
-    if (q) {
-      const hit = S.refs.filter((n) => [n.title, n.url, n.note, refPathText(n)].join(' ').toLowerCase().includes(q)).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-      return hit.length ? `<div class="ref-grid">${hit.map((n) => (isRefBox(n) ? refBoxCard(n) : refLinkCard(n, true))).join('')}</div>` : '<div class="card empty sm"><p>Nenhuma referência encontrada.</p></div>';
-    }
-    const boxes = refBoxes(cur && cur.id), links = refLinks(cur && cur.id);
-    if (!boxes.length && !links.length) {
-      return `<div class="card empty"><p>${cur ? 'Esta pasta está vazia.' : 'Nenhuma referência ainda.'}</p><p class="sub">Cole um link acima, cole ou arraste uma imagem, ou crie uma pasta para organizar.</p></div>`;
-    }
-    return `${boxes.length ? `<div class="ref-grid boxes">${boxes.map(refBoxCard).join('')}</div>` : ''}${links.length ? `<div class="ref-grid">${links.map((n) => refLinkCard(n, false)).join('')}</div>` : ''}`;
+  function mbItemHTML(n) {
+    const s = refShape(n), nm = esc(refName(n)), nt = refTasks(n.id).length, src = refImgOk(n.thumb);
+    let inner;
+    if (s === 'text') inner = `<div class="mb-text">${esc(n.note || '')}</div>`;
+    else if (s === 'image') inner = `<span class="mb-imgbox">${src ? `<img class="mb-img" src="${esc(src)}" alt="" draggable="false" decoding="async" referrerpolicy="no-referrer">` : `<span class="mb-imgph">${icon('image', 26)}</span>`}</span>`;
+    else if (s === 'box') inner = `<span class="mb-box-ico">${icon(REF_KINDS[n.kind].ic, 20)}</span><span class="mb-cap"><b>${nm}</b><small>${REF_KINDS[n.kind].label} · ${plural(refKids(n.id).length, 'item', 'itens')}</small></span>`;
+    else inner = `<span class="mb-th">${refThumbHTML(n)}</span><span class="mb-cap"><b>${nm}</b><small>${esc(hostOf(n.url))}</small></span>`;
+    const on = mb.sel && mb.sel.t === 'i' && mb.sel.id === n.id;
+    return `<div class="mb-item ${s}${s === 'text' && n.title === 'h' ? ' h' : ''}${on ? ' sel' : ''}" data-id="${n.id}" style="left:${Math.round(n.x)}px;top:${Math.round(n.y)}px;width:${itemW(n)}px" tabindex="0" role="group" aria-label="${SHAPE_LABEL[s]}: ${nm}">${inner}${nt ? `<span class="mb-chip" title="${plural(nt, 'tarefa ligada', 'tarefas ligadas')}">${icon('check', 11)}${nt}</span>` : ''}<span class="mb-rs" aria-hidden="true"></span></div>`;
   }
   function refsView() {
-    const cur = refCurrent(), path = cur ? refPath(cur) : [];
+    const cur = refCurrent(), path = cur ? refPath(cur) : [], bid = cur ? cur.id : null;
+    mbPlaceNew(bid);
+    const items = refKids(bid).sort(byOrder);
     return `${cur ? `<nav class="ref-crumbs" aria-label="Caminho"><a class="crumb" href="#/referencias">${icon('chev', 13)}Referências</a>${path.slice(0, -1).map((x) => `<a class="crumb" href="#/referencias/${x.id}">${icon('chev', 13)}${esc(refName(x))}</a>`).join('')}</nav>` : ''}
-      <div class="page-head"><div><h1>${cur ? esc(refName(cur)) : 'Referências'}</h1><p class="sub">${cur ? REF_KINDS[cur.kind].label : 'Links, imagens, pastas, grupos e projetos'}</p></div>
+      <div class="page-head"><div><h1>${cur ? esc(refName(cur)) : 'Referências'}</h1><p class="sub">${cur ? REF_KINDS[cur.kind].label : 'Quadro livre de links, imagens e textos'}</p></div>
         ${cur ? `<button type="button" class="btn ghost" data-action="ref-edit" data-id="${cur.id}">${icon('edit', 16)}Editar</button>` : ''}</div>
-      <form class="ref-add" data-form="refadd"><input class="input" id="ref-url" placeholder="Cole links e pressione Enter" aria-label="Novo link" autocomplete="off" inputmode="url"><button type="submit" class="btn primary">Adicionar</button></form>
-      <div class="ref-tools">
-        <button type="button" class="btn sm" data-action="ref-new" data-value="folder">${icon('folder', 15)}Pasta</button>
-        <button type="button" class="btn sm" data-action="ref-new" data-value="group">${icon('layers', 15)}Grupo</button>
-        <button type="button" class="btn sm" data-action="ref-new" data-value="project">${icon('board', 15)}Projeto</button>
-        <button type="button" class="btn sm" data-action="ref-pick-file">${icon('image', 15)}Imagem</button>
-        <label class="search ref-search">${icon('search', 15)}<input id="ref-q" type="search" placeholder="Buscar referências" value="${esc(S.refQ)}" aria-label="Buscar referências"></label>
+      <div class="ref-bar">
+        <form class="ref-add" data-form="refadd"><input class="input" id="ref-url" placeholder="Cole links e pressione Enter" aria-label="Novo link" autocomplete="off" inputmode="url"><button type="submit" class="btn primary">Adicionar</button></form>
+        <div class="ref-tools">
+          <button type="button" class="btn sm" data-action="ref-new" data-value="text">${icon('edit', 15)}Texto</button>
+          <button type="button" class="btn sm" data-action="ref-pick-file">${icon('image', 15)}Imagem</button>
+          <button type="button" class="btn sm" data-action="ref-new" data-value="folder">${icon('folder', 15)}Pasta</button>
+          <button type="button" class="btn sm" data-action="ref-new" data-value="group">${icon('layers', 15)}Grupo</button>
+          <button type="button" class="btn sm" data-action="ref-new" data-value="project">${icon('board', 15)}Projeto</button>
+        </div>
       </div>
-      <div id="ref-body">${refBody(cur)}</div>`;
+      <div class="mb" id="mb" role="application" aria-label="Quadro. Arraste itens e o fundo. Ctrl e roda ampliam. Setas movem o item selecionado.">
+        <div class="mb-world" id="mb-world"><svg class="mb-edges" id="mb-edges" width="1" height="1" aria-hidden="true"></svg>${items.map(mbItemHTML).join('')}</div>
+        ${items.length ? '' : '<div class="mb-empty"><p><b>Quadro vazio</b></p><p>Cole um link ou imagem, ou crie um texto. Depois arraste tudo para onde quiser.</p></div>'}
+        <div class="mb-bar" id="mb-bar" hidden></div>
+        <div class="mb-hint" id="mb-hint" hidden>Escolha o item de destino<button type="button" class="mb-btn" data-action="mb-link-cancel">Cancelar</button></div>
+        <div class="mb-zoom"><button type="button" class="mb-btn sq" data-action="mb-zoom-out" aria-label="Diminuir zoom" title="Diminuir zoom">−</button><span id="mb-zl" aria-live="off">100%</span><button type="button" class="mb-btn sq" data-action="mb-zoom-in" aria-label="Aumentar zoom" title="Aumentar zoom">+</button><button type="button" class="mb-btn sq" data-action="mb-fit" aria-label="Ajustar tudo na tela" title="Ajustar tudo na tela">${icon('expand', 16)}</button></div>
+      </div>`;
   }
+  // linhas curvas entre itens
+  function mbCurve(a, b) {
+    const ax = a.x + a.w / 2, ay = a.y + a.h / 2, dx = b.x + b.w / 2 - ax, dy = b.y + b.h / 2 - ay;
+    let x1, y1, x2, y2, c1x, c1y, c2x, c2y;
+    if (Math.abs(dx) * 0.7 >= Math.abs(dy)) {
+      const s = dx >= 0 ? 1 : -1;
+      x1 = s > 0 ? a.x + a.w : a.x; y1 = ay; x2 = s > 0 ? b.x : b.x + b.w; y2 = b.y + b.h / 2;
+      const k = Math.max(50, Math.abs(x2 - x1) / 2);
+      c1x = x1 + k * s; c1y = y1; c2x = x2 - k * s; c2y = y2;
+    } else {
+      const s = dy >= 0 ? 1 : -1;
+      x1 = ax; y1 = s > 0 ? a.y + a.h : a.y; x2 = b.x + b.w / 2; y2 = s > 0 ? b.y : b.y + b.h;
+      const k = Math.max(50, Math.abs(y2 - y1) / 2);
+      c1x = x1; c1y = y1 + k * s; c2x = x2; c2y = y2 - k * s;
+    }
+    const f = (v) => Math.round(v * 10) / 10;
+    return { x1: f(x1), y1: f(y1), x2: f(x2), y2: f(y2), d: `M${f(x1)} ${f(y1)} C${f(c1x)} ${f(c1y)} ${f(c2x)} ${f(c2y)} ${f(x2)} ${f(y2)}` };
+  }
+  function mbDrawEdges() {
+    const svg = document.getElementById('mb-edges');
+    if (!svg) return;
+    const rect = (id) => { const e = mbItemEl(id); return e ? { x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight } : null; };
+    svg.innerHTML = S.refEdges.map((ed) => {
+      const a = rect(ed.a), b = rect(ed.b);
+      if (!a || !b) return '';
+      const c = mbCurve(a, b), on = mb.sel && mb.sel.t === 'e' && mb.sel.id === ed.id;
+      return `<g class="mb-edge${on ? ' on' : ''}" data-eid="${ed.id}"><path class="mb-edge-line" d="${c.d}"/><path class="mb-edge-hit" d="${c.d}"/><circle cx="${c.x1}" cy="${c.y1}" r="4"/><circle cx="${c.x2}" cy="${c.y2}" r="4"/></g>`;
+    }).join('');
+  }
+  const mbEdgesSoon = () => { if (!mb.raf) mb.raf = requestAnimationFrame(() => { mb.raf = 0; mbDrawEdges(); }); };
+  function mbBarItem(n) {
+    const s = refShape(n), b = [];
+    const btn = (act, ic, label, extra) => `<button type="button" class="mb-btn${extra || ''}" data-action="${act}" aria-label="${label}" title="${label}">${icon(ic, 15)}<span>${label}</span></button>`;
+    if (s === 'box') b.push(btn('mb-enter', 'folder', 'Abrir'));
+    else if (n.url) b.push(`<a class="mb-btn" href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener noreferrer" aria-label="Abrir link" title="Abrir link">${icon('link', 15)}<span>Abrir</span></a>`);
+    b.push(`<button type="button" class="mb-btn" data-action="ref-edit" data-id="${n.id}" aria-label="Editar" title="Editar">${icon('edit', 15)}<span>Editar</span></button>`);
+    b.push(btn('mb-link', 'activity', 'Ligar'));
+    b.push(`<button type="button" class="mb-btn danger" data-action="mb-del" aria-label="Excluir" title="Excluir">${icon('trash', 15)}<span>Excluir</span></button>`);
+    return b.join('');
+  }
+  // barra flutuante sobre o item (ou a linha) selecionado
+  function mbBar() {
+    const bar = document.getElementById('mb-bar'), el = mbEl(), w = mbWorld();
+    if (!bar || !el || !w) return;
+    const s = mb.sel;
+    let target = null, html = '';
+    if (s && s.t === 'i') { const n = getRef(s.id); target = n && mbItemEl(s.id); if (target) html = mbBarItem(n); }
+    else if (s && s.t === 'e') { target = w.querySelector(`.mb-edge[data-eid="${s.id}"] .mb-edge-line`); if (target) html = `<button type="button" class="mb-btn danger" data-action="mb-edge-del" aria-label="Excluir linha" title="Excluir linha">${icon('trash', 15)}<span>Excluir linha</span></button>`; }
+    if (!target || mb.linkFrom) { bar.hidden = true; return; }
+    if (bar.dataset.k !== html) { bar.innerHTML = html; bar.dataset.k = html; }
+    bar.hidden = false;
+    const r = target.getBoundingClientRect(), b = el.getBoundingClientRect(), bw = bar.offsetWidth, bh = bar.offsetHeight;
+    let top = r.top - b.top - bh - 10;
+    if (top < 6) top = Math.min(b.height - bh - 6, r.bottom - b.top + 10);
+    bar.style.left = Math.max(6, Math.min(b.width - bw - 6, r.left - b.left + r.width / 2 - bw / 2)) + 'px';
+    bar.style.top = Math.max(6, top) + 'px';
+  }
+  function mbSelect(sel) {
+    mb.sel = sel;
+    const w = mbWorld();
+    if (w) {
+      w.querySelectorAll('.mb-item.sel').forEach((e) => e.classList.remove('sel'));
+      w.querySelectorAll('.mb-edge.on').forEach((e) => e.classList.remove('on'));
+      if (sel && sel.t === 'i') { const e = mbItemEl(sel.id); if (e) e.classList.add('sel'); }
+      if (sel && sel.t === 'e') { const e = w.querySelector(`.mb-edge[data-eid="${sel.id}"]`); if (e) e.classList.add('on'); }
+    }
+    mbBar();
+  }
+  function mbHint() {
+    const h = document.getElementById('mb-hint'), el = mbEl();
+    if (h) h.hidden = !mb.linkFrom;
+    if (el) el.classList.toggle('linking', !!mb.linkFrom);
+    mbBar();
+  }
+  function mbApply(save) {
+    const el = mbEl(), w = mbWorld(), v = mb.view;
+    if (!el || !w || !v) return;
+    w.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.z})`;
+    el.style.setProperty('--px', v.x + 'px'); el.style.setProperty('--py', v.y + 'px'); el.style.setProperty('--z', v.z);
+    const l = document.getElementById('mb-zl'); if (l) l.textContent = Math.round(v.z * 100) + '%';
+    mbBar();
+    if (save) {
+      mbViews[mb.key] = { x: Math.round(v.x), y: Math.round(v.y), z: Math.round(v.z * 100) / 100 };
+      clearTimeout(mb.vt); mb.vt = setTimeout(() => { try { localStorage.setItem('taskhub:mbview', JSON.stringify(mbViews)); } catch (e) {} }, 400);
+    }
+  }
+  function mbZoomAt(cx, cy, z) {
+    const v = mb.view; if (!v) return;
+    z = Math.min(2.5, Math.max(0.2, z));
+    const k = z / v.z;
+    v.x = cx - (cx - v.x) * k; v.y = cy - (cy - v.y) * k; v.z = z;
+    mbApply(true);
+  }
+  function mbFit() {
+    const el = mbEl(), items = [...document.querySelectorAll('#mb-world .mb-item')];
+    if (!el) return;
+    if (!items.length) { mb.view = { x: 0, y: 0, z: 1 }; mbApply(true); return; }
+    let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9;
+    items.forEach((i) => { x1 = Math.min(x1, i.offsetLeft); y1 = Math.min(y1, i.offsetTop); x2 = Math.max(x2, i.offsetLeft + i.offsetWidth); y2 = Math.max(y2, i.offsetTop + i.offsetHeight); });
+    const W = el.clientWidth, H = el.clientHeight, z = Math.min(1, Math.max(0.2, Math.min((W - 80) / (x2 - x1), (H - 80) / (y2 - y1))));
+    mb.view = { z, x: (W - (x2 - x1) * z) / 2 - x1 * z, y: (H - (y2 - y1) * z) / 2 - y1 * z };
+    mbApply(true);
+  }
+  const mbToWorld = (cx, cy) => { const r = mbEl().getBoundingClientRect(), v = mb.view; return { x: (cx - r.left - v.x) / v.z, y: (cy - r.top - v.y) / v.z }; };
+  // Onde nasce um item novo: no centro da tela, no primeiro lugar livre; ao soltar um arquivo, no ponto solto
+  function mbSpot(w, at) {
+    if (!mbEl() || !mb.view) return { x: 120, y: 120 };
+    const r = mbEl().getBoundingClientRect();
+    if (at) { const p = mbToWorld(at.x, at.y); return { x: Math.round(p.x - w / 2), y: Math.round(p.y - 60) }; }
+    const c = mbToWorld(r.left + r.width / 2, r.top + r.height / 2), bid = refCurrent() ? refCurrent().id : null;
+    const used = refKids(bid).filter((n) => n.x != null).map((n) => { const e = mbItemEl(n.id); return { x: n.x, y: n.y, w: itemW(n), h: e ? e.offsetHeight : 200 }; });
+    const cand = [];
+    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) cand.push([i, j]);
+    cand.sort((a, b) => Math.hypot(a[0], a[1] * 1.3) - Math.hypot(b[0], b[1] * 1.3));
+    for (const [i, j] of cand) {
+      const x = Math.round(c.x - w / 2 + i * 270), y = Math.round(c.y - 100 + j * 230);
+      if (!used.some((u) => x < u.x + u.w + 16 && x + w + 16 > u.x && y < u.y + u.h + 16 && y + 216 > u.y)) return { x, y };
+    }
+    return { x: Math.round(c.x - w / 2), y: Math.round(c.y - 100) };
+  }
+  function mbEdgeDel(id) {
+    S.refEdges = S.refEdges.filter((x) => x.id !== id);
+    removeRow('ref_edges', id);
+    if (mb.sel && mb.sel.id === id) mb.sel = null;
+    mbDrawEdges(); mbBar();
+  }
+  function mbLinkTo(id) {
+    const from = mb.linkFrom;
+    mb.linkFrom = null; mbHint();
+    if (!from || from === id) return;
+    const ex = S.refEdges.find((x) => (x.a === from && x.b === id) || (x.a === id && x.b === from));
+    if (ex) { mbEdgeDel(ex.id); toast('Linha removida'); return; }
+    const row = { id: uid(), a: from, b: id, created_at: nowISO() };
+    S.refEdges.push(row);
+    persist('ref_edges', row);
+    mbDrawEdges(); mbSelect({ t: 'e', id: row.id });
+  }
+  function mbAfterRender() {
+    const el = mbEl(); if (!el) return;
+    const key = refCurrent() ? refCurrent().id : 'root';
+    if (mb.key !== key) { mb.key = key; mb.sel = null; mb.linkFrom = null; mb.view = mbViews[key] || null; }
+    el.addEventListener('scroll', () => { el.scrollLeft = 0; el.scrollTop = 0; });
+    el.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (!mb.view) return;
+      const r = el.getBoundingClientRect();
+      if (e.ctrlKey || e.metaKey) mbZoomAt(e.clientX - r.left, e.clientY - r.top, mb.view.z * Math.exp(-e.deltaY * 0.01));
+      else { mb.view.x -= e.deltaX; mb.view.y -= e.deltaY; mbApply(true); }
+    }, { passive: false });
+    if (mb.sel && mb.sel.t === 'i' && !getRef(mb.sel.id)) mb.sel = null;
+    mbDrawEdges();
+    if (!mb.view) mbFit(); else mbApply();
+    mbHint();
+    mbSelect(mb.sel);
+  }
+  // ---- gestos: arrastar item, redimensionar, mover o fundo, pinça ----
+  function mbPinch() {
+    const [a, b] = [...mb.ptrs.values()], g = mb.g;
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, d = Math.hypot(a.x - b.x, a.y - b.y) || 1, r = mbEl().getBoundingClientRect(), v = mb.view;
+    const z = Math.min(2.5, Math.max(0.2, g.z0 * d / g.d0)), k = z / v.z, cx = mid.x - r.left, cy = mid.y - r.top;
+    v.x = cx - (cx - v.x) * k + (mid.x - g.last.x); v.y = cy - (cy - v.y) * k + (mid.y - g.last.y); v.z = z;
+    g.last = mid;
+    mbApply();
+  }
+  document.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest && e.target.closest('#mb');
+    if (!el || !mb.view || e.target.closest('.mb-bar, .mb-zoom, .mb-hint')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    mb.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (mb.ptrs.size === 2) {
+      if (mb.g && mb.g.id) { const it = mbItemEl(mb.g.id); if (it) it.classList.remove('dragging'); }
+      const [a, b] = [...mb.ptrs.values()];
+      mb.g = { type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: mb.view.z, last: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+      return;
+    }
+    if (mb.ptrs.size > 2) return;
+    mb.g = null;
+    const it = e.target.closest('.mb-item'), rs = e.target.closest('.mb-rs'), eg = e.target.closest('.mb-edge-hit');
+    if (mb.linkFrom && it) { e.preventDefault(); mb.ptrs.delete(e.pointerId); mbLinkTo(it.dataset.id); return; }
+    if (mb.linkFrom) { mb.linkFrom = null; mbHint(); }
+    if (eg) { mb.ptrs.delete(e.pointerId); mbSelect({ t: 'e', id: eg.parentNode.dataset.eid }); return; }
+    const base = { pid: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false };
+    if (it) {
+      const n = getRef(it.dataset.id); if (!n) return;
+      e.preventDefault();
+      try { it.focus({ preventScroll: true }); } catch (x) {}
+      mbSelect({ t: 'i', id: n.id });
+      mb.g = rs ? { ...base, type: 'resize', id: n.id, w0: it.offsetWidth } : { ...base, type: 'drag', id: n.id, x0: n.x, y0: n.y };
+    } else {
+      e.preventDefault();
+      mb.g = { ...base, type: 'pan', vx: mb.view.x, vy: mb.view.y };
+    }
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (mb.ptrs.has(e.pointerId)) mb.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = mb.g;
+    if (!g || !mb.view) return;
+    if (g.type === 'pinch') { if (mb.ptrs.size >= 2) mbPinch(); return; }
+    if (e.pointerId !== g.pid) return;
+    const dx = e.clientX - g.sx, dy = e.clientY - g.sy, z = mb.view.z;
+    if (!g.moved && Math.hypot(dx, dy) < 4) return;
+    if (!g.moved && g.id) { const it = mbItemEl(g.id); if (it) it.classList.add('dragging'); }
+    g.moved = true;
+    if (g.type === 'pan') { mb.view.x = g.vx + dx; mb.view.y = g.vy + dy; mbApply(); return; }
+    const n = getRef(g.id), it = mbItemEl(g.id);
+    if (!n || !it) return;
+    if (g.type === 'drag') { n.x = g.x0 + dx / z; n.y = g.y0 + dy / z; it.style.left = n.x + 'px'; it.style.top = n.y + 'px'; }
+    else { n.w = Math.min(900, Math.max(120, g.w0 + dx / z)); it.style.width = n.w + 'px'; }
+    mbEdgesSoon(); mbBar();
+  });
+  const mbEnd = (e) => {
+    mb.ptrs.delete(e.pointerId);
+    const g = mb.g;
+    if (!g) return;
+    if (g.type === 'pinch') { if (mb.ptrs.size < 2) { mb.g = null; mbApply(true); } return; }
+    if (e.pointerId !== g.pid) return;
+    mb.g = null;
+    if (g.type === 'pan') { if (g.moved) mbApply(true); else mbSelect(null); return; }
+    const n = getRef(g.id), it = mbItemEl(g.id);
+    if (it) it.classList.remove('dragging');
+    if (!n || !g.moved) return;
+    if (it && it.parentNode) it.parentNode.appendChild(it); // vem para a frente
+    refSave(n, { x: Math.round(n.x), y: Math.round(n.y), w: n.w ? Math.round(n.w) : null, position: Date.now() });
+    mbEdgesSoon();
+  };
+  window.addEventListener('pointerup', mbEnd);
+  window.addEventListener('pointercancel', mbEnd);
+  document.addEventListener('dblclick', (e) => {
+    const it = e.target.closest && e.target.closest('#mb .mb-item');
+    const n = it && getRef(it.dataset.id);
+    if (!n) return;
+    if (isRefBox(n)) location.hash = `#/referencias/${n.id}`; else refDialog(n);
+  });
+  document.addEventListener('focusin', (e) => {
+    const it = e.target.closest && e.target.closest('#mb .mb-item');
+    if (it && !(mb.sel && mb.sel.id === it.dataset.id)) mbSelect({ t: 'i', id: it.dataset.id });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (S.route.view !== 'refs' || overlay.firstElementChild) return;
+    if (e.key === 'Escape') { if (mb.linkFrom) { mb.linkFrom = null; mbHint(); } else if (mb.sel) mbSelect(null); return; }
+    if (e.target.closest && e.target.closest('input, textarea, select, button, a')) return;
+    const s = mb.sel;
+    if (!s) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (s.t === 'e') mbEdgeDel(s.id); else refDelete(s.id); return; }
+    if (s.t !== 'i') return;
+    const n = getRef(s.id), it = mbItemEl(s.id);
+    if (!n || !it) return;
+    if (e.key === 'Enter') { e.preventDefault(); refDialog(n); return; }
+    const st = e.shiftKey ? 50 : 10, d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    n.x += d[0]; n.y += d[1];
+    it.style.left = n.x + 'px'; it.style.top = n.y + 'px';
+    mbEdgesSoon(); mbBar();
+    clearTimeout(mb.kt);
+    mb.kt = setTimeout(() => { const m = getRef(s.id); if (m) refSave(m, { x: Math.round(m.x), y: Math.round(m.y) }); }, 500);
+  });
+  document.addEventListener('load', (e) => { if (e.target.classList && (e.target.classList.contains('mb-img') || e.target.classList.contains('ref-img'))) mbEdgesSoon(); }, true);
+
   function refTreeOptions(exclude, sel) {
     const out = [`<option value="">Raiz (Referências)</option>`];
     const walk = (id, depth) => refBoxes(id).forEach((n) => {
@@ -4623,68 +4905,96 @@
       .sort((a, b) => (a.status === 'done') - (b.status === 'done') || b.updated_at.localeCompare(a.updated_at)).slice(0, 8);
     return list.map((t) => `<button type="button" class="ref-res-row" data-action="ref-attach-task" data-id="${refId}" data-value="${t.id}"><span>${esc(t.title)}</span><small>${esc((getProject(t.project_id) || {}).name || '')}</small></button>`).join('') || '<p class="ref-none">Nenhuma tarefa encontrada.</p>';
   }
+  const refStyleField = (cur) => `<div class="field"><label for="rf-style">Estilo</label><select class="select" id="rf-style" name="style"><option value="" ${cur !== 'h' ? 'selected' : ''}>Texto</option><option value="h" ${cur === 'h' ? 'selected' : ''}>Título grande</option></select></div>`;
   function refDialog(n, kind, parent) {
-    const isNew = !n, box = isNew ? true : isRefBox(n), link = !box;
+    const isNew = !n, k = isNew ? kind : n.kind, box = !!REF_KINDS[k], txt = k === 'text', link = !box && !txt;
+    blurIn(overlay);
     if (isNew) {
-      blurIn(overlay);
-      overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="dialog" aria-label="Novo(a) ${REF_KINDS[kind].label.toLowerCase()}"><h2>${kind === 'folder' ? 'Nova pasta' : kind === 'group' ? 'Novo grupo' : 'Novo projeto'}</h2>
-        <form data-form="refnew" data-kind="${kind}" data-parent="${parent || ''}">
-          <div class="field"><label for="rf-title">Nome</label><input class="input" id="rf-title" name="title" maxlength="120" required autocomplete="off"></div>
+      const ttl = txt ? 'Novo texto' : k === 'folder' ? 'Nova pasta' : k === 'group' ? 'Novo grupo' : 'Novo projeto';
+      overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="dialog" aria-label="${ttl}"><h2>${ttl}</h2>
+        <form data-form="refnew" data-kind="${k}" data-parent="${parent || ''}">
+          ${txt ? `<div class="field"><label for="rf-note">Texto</label><textarea class="textarea" id="rf-note" name="note" rows="4" maxlength="2000" required></textarea></div>${refStyleField('')}` : '<div class="field"><label for="rf-title">Nome</label><input class="input" id="rf-title" name="title" maxlength="120" required autocomplete="off"></div>'}
           <div class="acts"><span></span><div class="r"><button type="button" class="btn" data-action="close-overlay">Cancelar</button><button class="btn primary" type="submit">Criar</button></div></div>
         </form></div></div>`;
-      setTimeout(() => { const i = document.getElementById('rf-title'); if (i) i.focus(); }, 30);
+      setTimeout(() => { const i = document.getElementById(txt ? 'rf-note' : 'rf-title'); if (i) i.focus(); }, 30);
       return;
     }
-    const sub = box ? refDesc(n.id) : null;
-    blurIn(overlay);
-    overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog ref-dlg" role="dialog" aria-label="Editar ${box ? REF_KINDS[n.kind].label.toLowerCase() : 'referência'}"><h2>${box ? `Editar ${REF_KINDS[n.kind].label.toLowerCase()}` : 'Editar referência'}</h2>
+    const sub = refDesc(n.id), what = box ? REF_KINDS[k].label.toLowerCase() : txt ? 'texto' : 'referência';
+    overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog ref-dlg" role="dialog" aria-label="Editar ${what}"><h2>Editar ${what}</h2>
       <form data-form="ref" data-id="${n.id}">
-        <div class="field"><label for="rf-title">Título</label><input class="input" id="rf-title" name="title" maxlength="120" value="${esc(n.title)}" ${box ? 'required' : ''} autocomplete="off"></div>
+        ${txt ? '' : `<div class="field"><label for="rf-title">Título</label><input class="input" id="rf-title" name="title" maxlength="120" value="${esc(n.title)}" ${box ? 'required' : ''} autocomplete="off"></div>`}
         ${link ? `<div class="field"><label for="rf-url">Link</label><input class="input" id="rf-url" name="url" inputmode="url" placeholder="https://" value="${esc(n.url)}" autocomplete="off"></div>
         <div class="field"><span class="lbl">Miniatura</span><div class="ref-th-edit"><span class="ref-th" id="rf-preview">${refThumbHTML(n)}</span>
           <div class="ref-th-btns"><button type="button" class="btn sm" data-action="ref-pick-file" data-id="${n.id}">Enviar imagem</button><button type="button" class="btn sm" data-action="ref-fetch-thumb" data-id="${n.id}">Buscar do link</button><button type="button" class="btn sm" data-action="ref-clear-thumb" data-id="${n.id}">Remover</button></div></div></div>` : ''}
-        <div class="field"><label for="rf-note">Nota</label><textarea class="textarea" id="rf-note" name="note" rows="3" maxlength="600" placeholder="Por que esta referência importa?">${esc(n.note)}</textarea></div>
+        <div class="field"><label for="rf-note">${txt ? 'Texto' : 'Nota'}</label><textarea class="textarea" id="rf-note" name="note" rows="${txt ? 5 : 3}" maxlength="${txt ? 2000 : 600}" ${txt ? 'required' : 'placeholder="Por que esta referência importa?"'}>${esc(n.note)}</textarea></div>
+        ${txt ? refStyleField(n.title) : ''}
         <div class="field"><label for="rf-parent">Dentro de</label><select class="select" id="rf-parent" name="parent">${refTreeOptions(sub, n.parent_id || '')}</select></div>
-        ${refTasksBlock(n)}
+        ${txt ? '' : refTasksBlock(n)}
         <div class="acts"><button type="button" class="btn danger ghost" data-action="ref-delete" data-id="${n.id}">Excluir</button><div class="r"><button type="button" class="btn" data-action="close-overlay">Cancelar</button><button class="btn primary" type="submit">Salvar</button></div></div>
       </form></div></div>`;
   }
   function refSubmit(form) {
     const f = new FormData(form), n = getRef(form.dataset.id);
     if (!n) return;
-    const title = String(f.get('title') || '').trim().slice(0, 120), patch = { title, note: String(f.get('note') || '').trim().slice(0, 600) };
-    if (isRefBox(n) && !title) { toast('Dê um nome', 'error'); return; }
-    if (!isRefBox(n)) {
-      let raw = String(f.get('url') || '').trim();
-      if (raw && !/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
-      if (raw) { try { raw = new URL(raw).href; } catch (e) { toast('Link inválido', 'error'); return; } }
-      patch.url = raw;
-      if (!title) patch.title = hostOf(raw);
+    const txt = n.kind === 'text', patch = {};
+    if (txt) {
+      patch.note = String(f.get('note') || '').trim().slice(0, 2000);
+      if (!patch.note) { toast('Escreva o texto', 'error'); return; }
+      patch.title = f.get('style') === 'h' ? 'h' : '';
+    } else {
+      const title = String(f.get('title') || '').trim().slice(0, 120);
+      patch.title = title; patch.note = String(f.get('note') || '').trim().slice(0, 600);
+      if (isRefBox(n) && !title) { toast('Dê um nome', 'error'); return; }
+      if (!isRefBox(n)) {
+        let raw = String(f.get('url') || '').trim();
+        if (raw && !/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
+        if (raw) { try { raw = new URL(raw).href; } catch (e) { toast('Link inválido', 'error'); return; } }
+        patch.url = raw;
+        if (!title) patch.title = hostOf(raw);
+      }
     }
     const parent = String(f.get('parent') || '') || null;
-    if (parent !== (n.parent_id || null) && !(parent && refDesc(n.id).has(parent))) patch.parent_id = parent;
+    if (parent !== (n.parent_id || null) && !(parent && refDesc(n.id).has(parent))) {
+      // vai para outro quadro: ganha novo lugar lá e perde as linhas daqui
+      patch.parent_id = parent; patch.x = null; patch.y = null;
+      S.refEdges.filter((x) => x.a === n.id || x.b === n.id).forEach((x) => removeRow('ref_edges', x.id));
+      S.refEdges = S.refEdges.filter((x) => x.a !== n.id && x.b !== n.id);
+    }
     refSave(n, patch);
     if (patch.url && !n.thumb) refAutoThumb(n);
     closeOverlay(); render();
   }
   function refNewSubmit(form) {
-    const f = new FormData(form), title = String(f.get('title') || '').trim().slice(0, 120);
-    if (!title) { toast('Dê um nome', 'error'); return; }
-    refNew(form.dataset.kind, form.dataset.parent || null, { title });
+    const f = new FormData(form), kind = form.dataset.kind, parent = form.dataset.parent || null;
+    if (kind === 'text') {
+      const note = String(f.get('note') || '').trim().slice(0, 2000);
+      if (!note) { toast('Escreva o texto', 'error'); return; }
+      const sp = mbSpot(MB_W.text);
+      const n = refNew('text', parent, { note, title: f.get('style') === 'h' ? 'h' : '', x: sp.x, y: sp.y });
+      mb.sel = { t: 'i', id: n.id };
+    } else {
+      const title = String(f.get('title') || '').trim().slice(0, 120);
+      if (!title) { toast('Dê um nome', 'error'); return; }
+      const sp = mbSpot(MB_W.box);
+      refNew(kind, parent, { title, x: sp.x, y: sp.y });
+    }
     closeOverlay(); render();
   }
   function refDelete(id) {
     const n = getRef(id);
     if (!n) return;
     const gone = refDesc(id), rows = S.refs.filter((x) => gone.has(x.id));
+    const eds = S.refEdges.filter((x) => gone.has(x.a) || gone.has(x.b));
     const aff = S.tasks.filter((t) => taskRefs(t).some((x) => gone.has(x))).map((t) => [t, t.ref_ids]);
     S.refs = S.refs.filter((x) => !gone.has(x.id));
+    S.refEdges = S.refEdges.filter((x) => !eds.includes(x));
     aff.forEach(([t]) => { t.ref_ids = t.ref_ids.filter((x) => !gone.has(x)); });
+    mb.sel = null;
     closeOverlay();
     if (S.route.view === 'refs' && S.route.ref && gone.has(S.route.ref)) location.hash = n.parent_id ? `#/referencias/${n.parent_id}` : '#/referencias';
     else render();
-    undoable(`${isRefBox(n) ? REF_KINDS[n.kind].label : 'Referência'} excluída${rows.length > 1 ? ` (${plural(rows.length, 'item', 'itens')})` : ''}`, () => {
-      S.refs.push(...rows);
+    undoable(`${REF_KINDS[n.kind] ? REF_KINDS[n.kind].label : n.kind === 'text' ? 'Texto' : 'Referência'} excluído${rows.length > 1 ? ` (${plural(rows.length, 'item', 'itens')})` : ''}`, () => {
+      S.refs.push(...rows); S.refEdges.push(...eds);
       aff.forEach(([t, old]) => { t.ref_ids = old; });
       render();
     }, () => { removeRow('ref_nodes', id); aff.forEach(([t]) => persist('tasks', t)); });
@@ -4710,7 +5020,7 @@
     const name = esc(refName(n));
     if (isRefBox(n)) return `<a class="ref-open" href="#/referencias/${n.id}" data-action="close-overlay">${name}<small>${REF_KINDS[n.kind].label}</small></a>`;
     if (n.url) return `<a class="ref-open" href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener noreferrer">${name}<small>${esc(hostOf(n.url))}</small></a>`;
-    return `<a class="ref-open" href="#/referencias${n.parent_id ? '/' + n.parent_id : ''}" data-action="close-overlay">${name}<small>Imagem</small></a>`;
+    return `<a class="ref-open" href="#/referencias${n.parent_id ? '/' + n.parent_id : ''}" data-action="close-overlay">${name}<small>${n.kind === 'text' ? 'Texto' : 'Imagem'}</small></a>`;
   }
   function refDrawerHTML(t) {
     const list = taskRefs(t).map(getRef).filter(Boolean);
@@ -4724,10 +5034,15 @@
     const have = new Set(taskRefs(t));
     const list = S.refs.filter((n) => !have.has(n.id) && (!q || [n.title, n.url, n.note, refPathText(n)].join(' ').toLowerCase().includes(q)))
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 8);
-    return list.map((n) => `<button type="button" class="ref-res-row" data-action="ref-attach" data-value="${n.id}"><span class="ref-th xs">${refThumbHTML(n)}</span><span class="grow">${esc(refName(n))}</span><small>${esc(isRefBox(n) ? REF_KINDS[n.kind].label : hostOf(n.url) || 'Imagem')}</small></button>`).join('') || '<p class="ref-none">Nenhuma referência encontrada.</p>';
+    return list.map((n) => `<button type="button" class="ref-res-row" data-action="ref-attach" data-value="${n.id}"><span class="ref-th xs">${refThumbHTML(n)}</span><span class="grow">${esc(refName(n))}</span><small>${esc(refKindLabel(n))}</small></button>`).join('') || '<p class="ref-none">Nenhuma referência encontrada.</p>';
   }
   // Imagem que não carrega some e deixa só o ícone
-  document.addEventListener('error', (e) => { if (e.target && e.target.classList && e.target.classList.contains('ref-img')) e.target.remove(); }, true);
+  document.addEventListener('error', (e) => {
+    const c = e.target && e.target.classList;
+    if (!c) return;
+    if (c.contains('ref-img')) e.target.remove();
+    else if (c.contains('mb-img')) { const p = e.target.parentNode; e.target.remove(); if (p) p.innerHTML = `<span class="mb-imgph">${icon('image', 26)}</span>`; mbEdgesSoon(); }
+  }, true);
   document.addEventListener('paste', (e) => {
     if (S.route.view !== 'refs' || overlay.firstElementChild) return;
     const imgs = [...((e.clipboardData && e.clipboardData.files) || [])].filter((f) => /^image\//.test(f.type));
@@ -4743,8 +5058,9 @@
     const uri = (e.dataTransfer.getData('text/uri-list') || '').split('\n').find((x) => /^https?:\/\//i.test(x));
     if (!imgs.length && !uri) return;
     e.preventDefault();
-    if (imgs.length) imgs.forEach((f) => refImageFrom(f, null));
-    else if (refAddUrl(uri)) refRefresh();
+    const at = e.target.closest && e.target.closest('#mb') && mb.view ? { x: e.clientX, y: e.clientY } : null;
+    if (imgs.length) imgs.forEach((f, i) => refImageFrom(f, null, at && { x: at.x + i * 24, y: at.y + i * 24 }));
+    else if (refAddUrl(uri, at)) refRefresh();
   });
 
   function parseRoute() {
@@ -4762,7 +5078,6 @@
     S.route = parseRoute();
     S.sidebarOpen = false;
     S.homeEdit = false;
-    S.refQ = '';
     if (!(prev.view === 'project' && S.route.view === 'project' && prev.id === S.route.id)) {
       S.filters = { q: '', priority: 'all', label: 'all', ms: 'all', due: 'all' };
       S.boardDoneAll = false;
