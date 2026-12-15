@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'v45'; // mesmo número do CACHE no sw.js
+  const VERSION = 'v46'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -926,13 +926,14 @@
     return `<div class="task ${t.status === 'done' ? 'done' : ''} ${S.justDone === t.id ? 'just' : ''}" ${dragAttr()} data-card="${t.id}" data-action="open-task" data-id="${t.id}">
       <button class="check" data-action="toggle-task" data-id="${t.id}" aria-label="${t.status === 'done' ? 'Reabrir' : 'Concluir'} tarefa">${icon('check', 14)}</button>
       ${mode === 'proj' ? `<span title="${esc((getProject(t.project_id) || {}).name || '')}">${esc((getProject(t.project_id) || {}).emoji || '')}</span>` : ''}
+      <i class="pdot p${t.priority}" title="Prioridade ${t.priority} de 5" aria-hidden="true"></i>
       <span class="t-title"><button type="button" class="t-link" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></span>
       <span class="t-meta">
         ${t.recur_source ? `<span class="cl-chip" title="Gerada por uma recorrência">${icon('repeat', 13)}</span>` : ''}
         ${mode === 'grouped' ? '' : `${t.status === 'doing' ? '<span class="pill doing">Em andamento</span>' : ''}${t.status === 'waiting' || t.status === 'approval' ? `<span class="pill wait">${STATUS[t.status]}</span>` : ''}`}
         ${clChip(t)}
         ${t.labels.map((l) => `<span class="label">${esc(l)}</span>`).join('')}
-        ${prioTag(t.priority)}
+        ${t.priority >= 4 ? prioTag(t.priority) : ''}
         ${due ? `<span class="due ${due.overdue ? 'overdue' : ''}">${icon('calendar', 13)}${due.label}</span>` : ''}
         ${timeChip(t)}
         ${playBtn(t)}
@@ -955,11 +956,11 @@
   function taskCard(t) {
     const due = dueInfo(t);
     return `<div class="card-t ${t.status === 'done' ? 'done' : ''}" ${dragAttr()} data-card="${t.id}" data-action="open-task" data-id="${t.id}">
-      <div class="row1"><button type="button" class="name" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></div>
+      ${t.labels.length ? `<div class="row0">${t.labels.map((l) => `<span class="label">${esc(l)}</span>`).join('')}</div>` : ''}
+      <div class="row1"><i class="pdot p${t.priority}" title="Prioridade ${t.priority} de 5" aria-hidden="true"></i><button type="button" class="name" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></div>
       ${clStats(t).total ? `<div class="cl-progress"><i style="width:${Math.round((clStats(t).done / clStats(t).total) * 100)}%"></i></div>` : ''}
       <div class="row2">
-        ${prioTag(t.priority)}
-        ${t.labels.map((l) => `<span class="label">${esc(l)}</span>`).join('')}
+        ${t.priority >= 4 ? prioTag(t.priority) : ''}
         ${due ? `<span class="due ${due.overdue ? 'overdue' : ''}">${icon('calendar', 13)}${due.label}</span>` : ''}
         ${clChip(t)}${timeChip(t)}
         <span class="card-acts">${playBtn(t, 'sm')}<button class="icon-btn sm" data-action="task-menu" data-id="${t.id}" aria-label="Mover ou opções">${icon('more', 16)}</button></span>
@@ -1704,7 +1705,7 @@
     return `
       ${nested(p) ? `<a class="crumb" href="#/p/${parentOf(p).id}">${icon('chev', 13)}${esc(parentOf(p).emoji)} ${esc(parentOf(p).name)}</a>` : ''}
       <div class="page-head proj-head">
-        <div class="ph-main"><div class="emoji-lg">${esc(p.emoji)}</div><div style="min-width:0"><h1>${esc(p.name)}</h1>${p.description ? `<p class="sub">${esc(p.description)}</p>` : ''}</div></div>
+        <div class="ph-main"><div class="emoji-lg">${esc(p.emoji)}</div><div style="min-width:0"><h1>${esc(p.name)}</h1>${p.description ? `<p class="sub">${esc(p.description)}</p>` : ''}</div>${ts.length ? `<div class="proj-ring ${pct === 100 ? 'full' : ''}" role="img" aria-label="${pct}% concluído"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18" class="pr-bg"/><circle cx="22" cy="22" r="18" class="pr-fg" pathLength="100" stroke-dasharray="${pct} 100"/></svg><b>${pct}%</b></div>` : ''}</div>
         <button class="btn ghost only-wide" data-action="edit-project" data-id="${p.id}">${icon('edit', 16)}Editar</button>
         <div class="ph-acts only-narrow"><button type="button" class="icon-btn" data-action="edit-project" data-id="${p.id}" aria-label="Editar projeto">${icon('edit', 18)}</button><button type="button" class="icon-btn" data-action="project-menu" data-id="${p.id}" aria-label="Mais ações do projeto">${icon('more', 20)}</button></div>
       </div>
@@ -1712,7 +1713,7 @@
       ${tab !== 'activity' ? milestonesBlock(p) : ''}
       <div class="toolbar">
         <div class="segmented">${tabLink('list', 'Lista', 'list')}${tabLink('board', 'Quadro', 'board')}${tabLink('activity', 'Atividade', 'activity')}</div>
-        ${tab !== 'activity' ? `<button type="button" class="btn filter-btn" data-action="toggle-filters" aria-expanded="${S.filtersOpen}">${icon('search', 15)}Filtrar${filtersActive() ? '<i class="fdot" aria-label="filtros ativos"></i>' : ''}</button><div class="tools ${S.filtersOpen ? 'open' : ''}">
+        ${tab !== 'activity' ? `<button type="button" class="btn filter-btn" data-action="toggle-filters" aria-expanded="${S.filtersOpen}">${icon('sliders', 15)}Filtrar${filtersActive() ? '<i class="fdot" aria-label="filtros ativos"></i>' : ''}</button><div class="tools ${S.filtersOpen ? 'open' : ''}">
           <label class="search">${icon('search', 15)}<input id="search" data-filter="q" placeholder="Buscar tarefa" value="${esc(S.filters.q)}" aria-label="Buscar tarefas"></label>
           ${tab === 'list' ? `<select class="select" data-filter="sort" aria-label="Ordenar por">${Object.keys(SORTS).map((k) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>Ordenar: ${SORTS[k].toLowerCase()}</option>`).join('')}</select>` : ''}
           <select class="select" data-filter="priority" aria-label="Prioridade">

@@ -1565,3 +1565,41 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 :root[data-motion="off"] .fin-card.hero::before { animation: none; }
 @media (prefers-reduced-motion: reduce) { .fin-card.hero::before { animation: none !important; } }
 .fin-chk[aria-pressed="true"] { background: var(--accent2); border-color: var(--accent2); color: var(--accent2-ink); }
+
+/* ---------- v46: projeto (capa, filtros recolhidos, lista aberta, quadro estilo Trello) ---------- */
+.proj-ring { position: relative; flex: none; width: 64px; height: 64px; margin-left: 8px; align-self: center; }
+.proj-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.proj-ring circle { fill: none; stroke-width: 5; stroke-linecap: round; }
+.pr-bg { stroke: var(--heat0); }
+.pr-fg { stroke: var(--accent); transition: stroke-dasharray .4s; }
+.proj-ring.full .pr-fg { stroke: var(--accent2); }
+.proj-ring b { position: absolute; inset: 0; display: grid; place-items: center; font: 400 15px/1 var(--font-display); padding-top: 2px; }
+.proj-head + .progress-row .progress, .crumb + .proj-head + .progress-row .progress { display: none; }
+.pdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--pc); }
+.task.done .pdot { opacity: .35; }
+@media (min-width: 861px) {
+  .filter-btn { display: inline-flex; height: 36px; border-radius: 999px; }
+  .tools:not(.open) > :not(.search) { display: none; }
+  .toolbar { justify-content: flex-start; }
+  .toolbar .tools { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+  .toolbar .filter-btn { order: 3; }
+}
+.quick { border-radius: 999px; padding-left: 18px; }
+.quick kbd { display: none; }
+.quick:focus-within kbd { display: inline-block; }
+:root[data-theme] .list { border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+.task { border-bottom-color: var(--border); border-radius: 0; padding: 12px 8px; }
+.task:hover { background: color-mix(in srgb, var(--text) 4%, transparent); border-radius: 14px; }
+/* quadro estilo Trello: listas em painel, cartões elevados */
+.board { gap: 14px; align-items: start; }
+:root[data-theme] .col { background: color-mix(in srgb, var(--text) 5%, var(--bg)); border: 0; border-radius: 18px; padding: 10px 8px 8px; min-height: 140px; box-shadow: none; }
+.col-head { padding: 4px 8px 10px; font-weight: 600; font-size: 14px; }
+.col-head span { min-width: 22px; height: 22px; display: inline-grid; place-items: center; border-radius: 999px; background: color-mix(in srgb, var(--text) 8%, transparent); font-size: 12px; }
+.card-t { background: var(--elev); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; box-shadow: 0 1px 0 color-mix(in srgb, #000 18%, transparent); }
+:root[data-theme="light"] .card-t { background: #fff; border-color: transparent; box-shadow: 0 1px 1px rgba(9, 30, 66, .18), 0 0 1px rgba(9, 30, 66, .2); }
+.card-t:hover { border-color: var(--accent-text); }
+.card-t .row0 { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.card-t .row0 .label { font-size: 11px; padding: 1px 8px; border-radius: 6px; }
+.card-t .row1 { align-items: center; }
+.card-t .row2 { margin-top: 8px; }
+.col-empty { padding: 18px 8px; border: 1.5px dashed var(--border-strong); border-radius: 12px; margin: 0 2px 2px; }
