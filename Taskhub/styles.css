@@ -1857,3 +1857,29 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 /* Pomodoro: símbolo no canto sem cobrir as abas Foco, Pausa curta e Pausa longa */
 .pomo-mark { top: -78px; right: -78px; width: clamp(150px, 34%, 210px); }
 .pomo-main > .segmented { position: relative; z-index: 2; }
+
+/* ---------- v57: ajustes da revisão de design ---------- */
+/* cartões de projeto sem faixa lateral nem selos; cor do projeto só na marca e na barra */
+.proj-card.has-color::before, .proj-card::before { content: none; }
+.proj-card .top { align-items: flex-start; }
+.pc-pct { margin-left: auto; font: 400 20px/1.1 var(--font-display); letter-spacing: -0.02em; padding-top: 2px; color: var(--text-2); }
+.kid-chips { gap: 4px 14px; }
+.kid-chips span { background: none; border: 0; padding: 0; border-radius: 0; display: inline-flex; align-items: center; font-size: 12.5px; }
+.kid-chips .pmark.dot { margin-right: 6px; width: 8px; height: 8px; box-shadow: none; }
+.pc-bar { flex: none; max-width: none; height: 6px; margin-top: 2px; }
+:root[data-theme] .pc-bar i { background: var(--pc); }
+:root[data-theme] .pc-bar.full i { background: var(--accent2); }
+/* página do grupo: destaque e uma linha de números */
+.grp-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: end; gap: 22px; margin-bottom: 28px; }
+.grp-top .stat.hero { min-height: 190px; }
+.grp-top .rv-line { border-top: 0; margin: 0 0 6px; padding: 0; font-size: 14px; gap: 6px 22px; }
+.grp-top .rv-line b { font: 400 22px/1 var(--font-display); margin-right: 4px; }
+@media (max-width: 860px) { .grp-top { grid-template-columns: 1fr; gap: 14px; } }
+/* prioridade e contagem do dia em texto, sem pílula */
+.prio:not(.prio-pick .prio) { background: none; box-shadow: none; padding: 0; min-width: 0; height: auto; gap: 5px; font-weight: 550; color: color-mix(in srgb, var(--pc) 70%, var(--text)); }
+.prio:not(.prio-pick .prio)::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--pc); }
+.today-count { background: none; padding: 0; color: var(--text-2); font-weight: 500; }
+.today-count .ico { color: var(--accent2); }
+:root[data-theme="light"] .today-count .ico { color: color-mix(in srgb, var(--accent2) 60%, #2d5a00); }
+/* medidor com valor baixo: ponta reta em vez de bolinha */
+.fg-fill.thin { stroke-linecap: butt; }

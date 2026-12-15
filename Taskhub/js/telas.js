@@ -209,10 +209,10 @@ function projCard(p) {
   const ts = realTasks().filter((t) => (grp ? kids.some((k) => k.id === t.project_id) : t.project_id === p.id));
   const done = ts.filter((t) => t.status === 'done').length;
   const pct = ts.length ? Math.round((done / ts.length) * 100) : 0;
-  return `<a class="proj-card ${colorOf(p) ? 'has-color' : ''} ${grp ? 'is-group' : ''}" ${colorOf(p) ? `style="--c:${colorOf(p)}"` : ''} href="#/p/${p.id}">
-      <div class="top">${pmark(p, 'lg')}<div style="min-width:0"><h3>${esc(p.name)}</h3>${p.description ? `<p>${esc(p.description)}</p>` : ''}</div>${grp ? `<span class="grp-tag">${icon('folder', 12)}Grupo</span>` : ''}</div>
+  return `<a class="proj-card ${grp ? 'is-group' : ''}" style="--pc:${pcolor(p)}" href="#/p/${p.id}">
+      <div class="top">${pmark(p, 'lg')}<div style="min-width:0"><h3>${esc(p.name)}</h3>${p.description ? `<p>${esc(p.description)}</p>` : ''}</div><b class="pc-pct">${pct}%</b></div>
       ${grp && kids.length ? `<div class="kid-chips">${kids.slice(0, 4).map((k) => `<span>${pmark(k)}${esc(k.name)}</span>`).join('')}${kids.length > 4 ? `<span>+${kids.length - 4}</span>` : ''}</div>` : ''}
-      <div class="progress-row" style="margin:0"><div class="progress"><i style="width:${pct}%"></i></div><small>${pct}%</small></div>
+      <div class="progress pc-bar ${pct === 100 ? 'full' : ''}"><i style="width:${pct}%"></i></div>
       <small>${grp ? `${plural(kids.length, 'projeto', 'projetos')} · ` : ''}${plural(ts.length - done, 'aberta', 'abertas')} · ${plural(done, 'concluída', 'concluídas')}</small>
     </a>`;
 }
@@ -291,10 +291,9 @@ function groupView(g) {
         <div class="ph-acts only-narrow"><button type="button" class="icon-btn" data-action="edit-project" data-id="${g.id}" aria-label="Editar grupo">${icon('edit', 18)}</button></div>
       </div>
       ${ts.length ? `<div style="--pc:${pcolor(g)}" class="proj-prog ${pct === 100 ? 'full' : ''}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Progresso"><div class="pp-top"><b>${pct}%</b><span>${done} de ${ts.length} concluídas</span></div><div class="progress"><i style="width:${pct}%"></i></div></div>` : ''}
-      <div class="stats grp-stats">
+      <div class="grp-top">
         <div class="stat hero"><b>${ts.length - done}</b><span>${ts.length - done === 1 ? 'tarefa aberta' : 'tarefas abertas'}</span></div>
-        <div class="stat"><b>${doing}</b><span>em andamento</span></div>
-        <div class="stat"><b>${kids.length}</b><span>${kids.length === 1 ? 'projeto' : 'projetos'}</span></div>
+        <p class="rv-line"><span class="${doing ? 'has' : ''}"><b>${doing}</b> em andamento</span><span class="has"><b>${kids.length}</b> ${kids.length === 1 ? 'projeto' : 'projetos'}</span><span class="${done ? 'has' : ''}"><b>${done}</b> ${done === 1 ? 'concluída' : 'concluídas'}</span></p>
       </div>
       <h2 class="section-title"><span>Projetos do grupo</span><button type="button" class="btn" data-action="new-project" data-parent="${g.id}">${icon('plus', 16)}Novo projeto</button></h2>
       ${kids.length ? `<div class="proj-grid">${kids.map(projCard).join('')}</div>` : '<div class="card empty sm"><p>Este grupo ainda não tem projetos. Crie o primeiro para começar.</p></div>'}`;

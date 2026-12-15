@@ -339,7 +339,7 @@ function finToolbar() {
 function finGauge(pct, sub) {
   const p = Math.max(0, Math.min(100, pct)), a = Math.PI * (1 - p / 100), x = 100 + 80 * Math.cos(a), y = 100 - 80 * Math.sin(a);
   return `<div class="fin-gauge" role="img" aria-label="${p}% das contas do mês pagas"><svg viewBox="0 0 200 112" aria-hidden="true"><defs><linearGradient id="fg-grad" gradientUnits="userSpaceOnUse" x1="20" y1="0" x2="180" y2="0"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent2)"/></linearGradient></defs>
-      <path d="M20 100A80 80 0 0 1 180 100" class="fg-track"/>${p > 0 ? `<path d="M20 100A80 80 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)}" class="fg-fill" pathLength="100"/>` : ''}</svg>
+      <path d="M20 100A80 80 0 0 1 180 100" class="fg-track"/>${p > 0 ? `<path d="M20 100A80 80 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)}" class="fg-fill ${p < 8 ? 'thin' : ''}" pathLength="100"/>` : ''}</svg>
       <b class="fg-pct">${p}%</b></div><p class="fg-sub">${sub}</p>`;
 }
 function finTabs() {
