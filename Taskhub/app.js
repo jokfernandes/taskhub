@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'v53'; // mesmo número do CACHE no sw.js
+  const VERSION = 'v54'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -1398,7 +1398,7 @@
   const JUST = { card: null, ref: null, edge: null };
   const justSet = (k, id) => { JUST[k] = id; setTimeout(() => { if (JUST[k] === id) JUST[k] = null; }, 700); };
   // Pílula do item ativo da barra lateral: desliza da posição antiga para a nova
-  let pillY = null;
+  let pillY = null, pillKey = null;
   function navPill() {
     const nav = document.querySelector('.sidebar nav');
     if (!nav) return;
@@ -1406,15 +1406,21 @@
     const pill = document.createElement('i');
     pill.className = 'nav-pill'; pill.setAttribute('aria-hidden', 'true');
     nav.prepend(pill);
-    if (!act) { pillY = null; pill.style.opacity = '0'; return; }
-    const nr = nav.getBoundingClientRect(), ar = act.getBoundingClientRect();
-    const y = ar.top - nr.top + nav.scrollTop;
-    pill.style.left = (ar.left - nr.left) + 'px'; pill.style.width = ar.width + 'px'; pill.style.height = ar.height + 'px';
-    if (pillY !== null && Math.abs(pillY - y) > 1 && !motionOff()) {
-      pill.style.transition = 'none'; pill.style.transform = `translateY(${pillY}px)`;
-      void pill.offsetWidth; pill.style.transition = '';
-    }
-    pill.style.transform = `translateY(${y}px)`;
+    if (!act) { pillY = null; pillKey = null; pill.style.opacity = '0'; return; }
+    // posição pelo layout (offsetTop), que não sofre com transform das animações de entrada
+    let y = 0, x = 0, el = act;
+    while (el && el !== nav) { y += el.offsetTop; x += el.offsetLeft; el = el.offsetParent; }
+    const key = act.getAttribute('href') || '';
+    pill.style.left = x + 'px'; pill.style.width = act.offsetWidth + 'px'; pill.style.height = act.offsetHeight + 'px';
+    const moved = pillKey !== null && key !== pillKey;
+    pillKey = key;
+    // A pílula nasce parada no lugar; só desliza quando o item ativo muda
+    const slide = moved && pillY !== null && Math.abs(pillY - y) > 1 && !motionOff();
+    pill.style.transition = 'none';
+    pill.style.transform = `translateY(${slide ? pillY : y}px)`;
+    void pill.offsetWidth;
+    pill.style.transition = '';
+    if (slide) pill.style.transform = `translateY(${y}px)`;
     pillY = y;
     nav.classList.add('has-pill');
   }
