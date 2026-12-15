@@ -1603,3 +1603,38 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 .card-t .row1 { align-items: center; }
 .card-t .row2 { margin-top: 8px; }
 .col-empty { padding: 18px 8px; border: 1.5px dashed var(--border-strong); border-radius: 12px; margin: 0 2px 2px; }
+
+/* ---------- v47: painel da tarefa (folha flutuante, propriedades em chips) ---------- */
+@media (min-width: 861px) {
+  .overlay > .drawer { height: calc(100% - 24px); margin: 12px 12px 12px auto; border: 1px solid var(--glass-line); border-radius: 32px; overflow: hidden; background: var(--glass-solid); box-shadow: inset 0 1px 0 var(--glass-edge), var(--shadow-float); }
+}
+.drawer-head { border-bottom: 0; padding: 16px 20px 4px 24px; }
+.title-input { font: 400 30px/1.15 var(--font-display); letter-spacing: -0.02em; margin-bottom: 10px; padding-top: 4px; }
+.drawer .textarea.desc { background: transparent; border-color: transparent; padding-left: 0; padding-right: 0; min-height: 56px; }
+.drawer .textarea.desc:hover { border-color: var(--border); padding-left: 12px; }
+.drawer .textarea.desc:focus { background: var(--surface); padding-left: 12px; }
+.props { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
+.prop { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); font-size: 13.5px; font-weight: 500; color: var(--text); }
+.prop:hover, .prop.on { border-color: var(--accent-text); }
+.prop.on { background: var(--accent-soft); }
+.prop.late { color: var(--danger); }
+.prop .ico { color: var(--text-2); }
+.st-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--text-3); }
+.st-doing { background: var(--accent); } .st-waiting { background: var(--p4); } .st-approval { background: var(--fin-1); } .st-done { background: var(--accent2); }
+.dpop { display: grid; gap: 2px; padding: 6px; margin: 0 0 18px; border-radius: 20px; background: var(--elev); border: 1px solid var(--border-strong); box-shadow: var(--shadow-float); max-width: 320px; animation: popin .16s ease-out; }
+.dpop.wide { max-width: none; gap: 10px; padding: 12px; }
+.dpop > button { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 14px; text-align: left; font-size: 14px; color: var(--text); }
+.dpop > button:hover, .dpop > button:focus-visible { background: var(--accent-soft); }
+.dpop > button.on { font-weight: 600; }
+.dpop > button.on::after { content: "✓"; margin-left: auto; color: var(--accent-text); }
+@keyframes popin { from { opacity: 0; transform: translateY(-4px); } }
+.timer-box { position: relative; overflow: hidden; isolation: isolate; border-radius: var(--r-card); padding: 18px 20px; margin: 8px 0 22px; }
+.timer-box > * { position: relative; z-index: 1; }
+.timer-box .big { font: 100 44px/1 var(--font-display); letter-spacing: -0.03em; }
+.timer-box.run .big { color: var(--on-hero); font-weight: 400; }
+.timer-box.run { background: var(--hero-base); }
+.timer-box.run::before { content: ""; position: absolute; inset: -40% -20% -20%; z-index: 0; background: radial-gradient(70% 70% at 40% 110%, var(--blob1) 0, transparent 75%), radial-gradient(50% 60% at 100% 100%, var(--blob2) 0, transparent 75%); animation: hero-flow 9s ease-in-out infinite alternate; }
+.sec-head { font-weight: 600; }
+:root[data-motion="off"] .timer-box.run::before, :root[data-motion="off"] .dpop { animation: none; }
+@media (prefers-reduced-motion: reduce) { .timer-box.run::before, .dpop { animation: none !important; } }
+@media (max-width: 860px) { .title-input { font-size: 26px; } .prop { height: 40px; } }

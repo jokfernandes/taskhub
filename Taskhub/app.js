@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'v46'; // mesmo número do CACHE no sw.js
+  const VERSION = 'v47'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -148,7 +148,7 @@
   };
   const app = document.getElementById('app');
   const overlay = document.getElementById('overlay');
-  let drawerId = null;
+  let drawerId = null, DPOP = null; // DPOP: menu de propriedade aberto no painel
   let dragId = null, pdragId = null;
   let lastSync = 0;
   let pendingNew = false; // atalho do ícone: abre a folha "Nova tarefa"
@@ -2039,15 +2039,22 @@
         <input class="title-input" id="d-title" value="${esc(t.title)}" aria-label="Título">
         ${t.recur_source ? `<div class="note">${icon('repeat', 14)}Gerada automaticamente por uma tarefa recorrente</div>` : ''}
         <textarea class="textarea desc" id="d-desc" placeholder="Adicionar descrição" aria-label="Descrição">${esc(t.description)}</textarea>
+        ${(() => {
+          const due = !tpl && dueInfo(t);
+          const chip = (k, ic, txt, cls = '') => `<button type="button" class="prop ${cls} ${DPOP === k ? 'on' : ''}" data-action="d-pop" data-value="${k}" aria-expanded="${DPOP === k}" aria-haspopup="true">${ic}${txt}</button>`;
+          const pop = DPOP === 'status' && !tpl ? `<div class="dpop" role="menu">${Object.keys(STATUS).map((k) => `<button type="button" role="menuitemradio" aria-checked="${t.status === k}" class="${t.status === k ? 'on' : ''}" data-action="set-status" data-value="${k}"><i class="st-dot st-${k}"></i>${STATUS[k]}</button>`).join('')}</div>`
+            : DPOP === 'prio' ? `<div class="dpop" role="menu">${[5, 4, 3, 2, 1].map((n) => `<button type="button" role="menuitemradio" aria-checked="${t.priority === n}" class="${t.priority === n ? 'on' : ''}" data-action="set-priority" data-value="${n}"><i class="pdot p${n}"></i>${n} · ${PRIO[n]}</button>`).join('')}</div>`
+            : DPOP === 'due' && !tpl ? `<div class="dpop wide"><input class="input" type="date" id="d-due" value="${esc(t.due_date || '')}" aria-label="Prazo">${quickDue(t.due_date)}${t.due_date ? `<button type="button" class="btn gcal" data-action="add-gcal">${icon('calendar', 15)}Adicionar ao Google Agenda</button>` : ''}</div>` : '';
+          return `<div class="props" role="group" aria-label="Propriedades">
+            ${!tpl ? chip('status', `<i class="st-dot st-${t.status}"></i>`, STATUS[t.status]) : ''}
+            ${chip('prio', `<i class="pdot p${t.priority}"></i>`, `P${t.priority} · ${PRIO[t.priority]}`)}
+            ${!tpl ? chip('due', icon('calendar', 14), due ? due.label : 'Sem prazo', due && due.overdue ? 'late' : '') : ''}
+          </div>${pop}`;
+        })()}
         ${!tpl ? `<div class="timer-box ${run ? 'run' : ''}">
             <div class="big"><span data-elapsed="${t.id}">${fmtDur(elapsed(t))}</span><small>tempo registrado${elapsed(t) >= 1 ? ' · <button type="button" class="link-btn" data-action="reset-time">zerar</button>' : ''}</small></div>
             ${playBtn(t, 'lg') || ''}
-          </div>
-          <div class="field"><span class="lbl">Status</span>${seg('status', STATUS, t.status).replace('segmented sm', 'segmented sm st-seg')}</div>` : ''}
-        <div class="field"><span class="lbl">Prioridade<small>${PRIO[t.priority]}</small></span>
-          <div class="prio-pick">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="prio p${n} ${t.priority === n ? 'on' : ''}" data-action="set-priority" data-value="${n}" aria-label="Prioridade ${n}: ${PRIO[n]}" aria-pressed="${t.priority === n}" title="${PRIO[n]}">${n}</button>`).join('')}</div></div>
-        ${!tpl ? `<div class="field"><label for="d-due">Prazo</label><input class="input" type="date" id="d-due" value="${esc(t.due_date || '')}">${quickDue(t.due_date)}
-          ${t.due_date ? `<button type="button" class="btn gcal" data-action="add-gcal">${icon('calendar', 15)}Adicionar ao Google Agenda</button>` : ''}</div>` : ''}
+          </div>` : ''}
         ${sec('details', 'Detalhes', '', details)}
         ${sec('checklist', 'Checklist', cl.total ? `${cl.done}/${cl.total}` : '', checklist)}
         ${sec('links', 'Links', t.links.length || '', links)}
@@ -2070,7 +2077,7 @@
   function openDrawer(id) {
     const t = getTask(id);
     if (!t) return;
-    drawerId = id;
+    drawerId = id; DPOP = null;
     blurIn(overlay); overlay.innerHTML = `<div class="overlay" data-action="close-overlay-bg">${drawerHTML(t)}</div>`;
   }
   function refreshDrawer() {
@@ -2700,17 +2707,20 @@
       case 'task-menu': taskSheet(id); break;
       case 'move-to': if (getTask(id)) moveTask(id, el.dataset.value, null); break;
       case 'sheet-delete': { const t = getTask(id); if (t) { deleteTask(t); render(); } break; }
+      case 'd-pop': DPOP = DPOP === el.dataset.value ? null : el.dataset.value; refreshDrawer(); { const b = overlay.querySelector(`[data-action="d-pop"][data-value="${el.dataset.value}"]`); if (b) b.focus(); } break;
       case 'toggle-sec': SEC[el.dataset.value] = !SEC[el.dataset.value]; refreshDrawer(); break;
       case 'add-gcal': { const t = getTask(drawerId); if (t && (t.recurrence ? t.recur_next : t.due_date)) window.open(gcalUrl(t), '_blank', 'noopener'); break; }
       case 'pomo-full': setPomoFull(!pomoFull); break;
       case 'close-overlay': closeOverlay(); break;
       case 'close-overlay-bg': if (e.target === el) closeOverlay(); break;
       case 'set-status': {
+        DPOP = null;
         const t = getTask(drawerId);
         if (t) { setStatus(t, el.dataset.value); afterTaskChange(t.id); }
         break;
       }
       case 'set-priority': {
+        DPOP = null;
         const t = getTask(drawerId);
         if (t) { updateTask(t, { priority: Number(el.dataset.value) }); afterTaskChange(t.id); }
         break;
