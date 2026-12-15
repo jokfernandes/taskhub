@@ -49,7 +49,7 @@ function sidebar() {
   const cloud = Store.mode === 'cloud';
   const v = S.route.view;
   return `<aside class="sidebar ${S.sidebarOpen ? 'open' : ''}">
-      <div class="brand-row"><a class="brand" href="#/"><img class="logo-img" src="brand/symbol.png" alt="" width="36" height="35">${esc(APP_NAME)}</a>
+      <div class="brand-row"><a class="brand" href="#/">${sym('logo-img')}${esc(APP_NAME)}</a>
         <button class="icon-btn" data-action="theme" aria-label="${dark ? 'Tema claro' : 'Tema escuro'}">${icon(dark ? 'sun' : 'moon', 17)}</button></div>
       <nav>
         <button type="button" class="nav-item" data-action="search"><span class="nav-ico">${icon('search')}</span><span class="grow">Buscar</span><kbd class="kbd">${IS_MAC ? '⌘K' : 'Ctrl K'}</kbd></button>
@@ -517,8 +517,9 @@ function render() {
   if (S.route.view === 'home') view = homeView();
   baseTitle = title === APP_NAME ? APP_NAME : `${title} · ${APP_NAME}`;
   setDocTitle(baseTitle);
+  const F = flipCapture();
   blurIn(app); app.innerHTML = `<div class="shell"><button type="button" class="skip-link" data-action="skip-main">Pular para o conteúdo</button>${sidebar()}<main class="main${S.route.view === 'refs' ? ' canvas' : ''}" id="main" tabindex="-1">
-      <header class="topbar"><img class="logo-img" src="brand/symbol.png" alt="" width="26" height="25"><span class="tb-title">${esc(title)}</span><button type="button" class="icon-btn tb-search" data-action="search" aria-label="Buscar em tarefas e finanças">${icon('search', 19)}</button></header>
+      <header class="topbar">${sym('logo-img')}<span class="tb-title">${esc(title)}</span><button type="button" class="icon-btn tb-search" data-action="search" aria-label="Buscar em tarefas e finanças">${icon('search', 19)}</button></header>
       <div class="view">${view}</div></main>${tabbar()}${fabBtn()}</div>`;
 
   updFab();
@@ -526,6 +527,9 @@ function render() {
   markStart();
   navPill();
   countUp();
+  segPills();
+  flipPlay(F);
+  mbWaveAfterRender();
   if (S.route.view === 'refs') mbAfterRender();
   if (keep) {
     const el = document.getElementById(keep.id);

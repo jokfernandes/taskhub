@@ -325,6 +325,7 @@ function toast(text, kind) {
   el.className = 'toast ' + (kind || '');
   el.textContent = text;
   box.appendChild(el);
+  toastFromTap(el);
   setTimeout(() => el.remove(), 3600);
 }
 

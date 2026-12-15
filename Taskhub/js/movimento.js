@@ -1,0 +1,152 @@
+/* Taskhub: movimento avançado (v58 a v61). Reorganização suave (FLIP), destaque que desliza, dígitos que rolam,
+   avisos que nascem do toque, gráficos que seguem o cursor, símbolo em SVG, abertura do dia e quadro de Referências vivo.
+   Tudo respeita "Movimento: desligado" e o reduzir movimento do sistema (motionOff). */
+'use strict';
+
+/* ---------- símbolo em SVG: três pílulas, cores do tema ---------- */
+const SYM_PATHS = [
+  ['w', 'M31.35,93.81l9.62-77.62C42.23,6.07,51.45-1.11,61.57.14c10.12,1.26,17.31,10.48,16.05,20.6l-9.62,77.62c-1.26,10.12-10.48,17.3-20.6,16.05C37.28,113.15,30.09,103.93,31.35,93.81Z'],
+  ['l', 'M107.51,34.84c-3.98-9.39-14.81-13.78-24.2-9.81L11.27,55.51c-9.39,3.97-13.78,14.81-9.81,24.2,3.98,9.39,14.81,13.78,24.2,9.81l72.04-30.48C107.09,55.07,111.48,44.24,107.51,34.84Z'],
+  ['o', 'M79.75,92.37L11.33,54.48C2.41,49.54-.82,38.31,4.12,29.38c4.94-8.92,16.18-12.14,25.1-7.2l68.42,37.89c8.92,4.94,12.15,16.18,7.21,25.1C99.91,94.09,88.67,97.31,79.75,92.37Z'],
+];
+const sym = (cls = '', style = '') => `<svg class="sym ${cls}" viewBox="0 0 108.97 114.55" aria-hidden="true" focusable="false"${style ? ` style="${style}"` : ''}>${SYM_PATHS.map(([k, d]) => `<path class="sym-${k}" d="${d}"/>`).join('')}</svg>`;
+
+/* ---------- FLIP: itens deslizam do lugar antigo para o novo depois do render ---------- */
+const FLIP_SEL = '.task[data-id], .card-t[data-card], .hb[data-k], .proj-card, .fin-row, .search-row';
+const flipKey = (el) => el.dataset.id || el.dataset.card || el.dataset.k || el.getAttribute('href') || el.dataset.id;
+function flipCapture() {
+  if (motionOff()) return null;
+  const m = new Map();
+  document.querySelectorAll(FLIP_SEL).forEach((el) => { const k = flipKey(el); if (k) m.set(el.className.split(' ')[0] + '|' + k, el.getBoundingClientRect()); });
+  return { m, hash: location.hash };
+}
+function flipPlay(F) {
+  if (!F || F.hash !== location.hash || motionOff()) return;
+  document.querySelectorAll(FLIP_SEL).forEach((el) => {
+    const k = flipKey(el), r0 = k && F.m.get(el.className.split(' ')[0] + '|' + k);
+    if (!r0) return;
+    const r1 = el.getBoundingClientRect(), dx = r0.left - r1.left, dy = r0.top - r1.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+    if (Math.abs(dy) > window.innerHeight) return; // muito longe: não anima
+    el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+  });
+}
+
+/* ---------- destaque que desliza nas abas e grupos de opções ---------- */
+const SEG_LAST = new Map();
+function segPills(root = document) {
+  root.querySelectorAll('.segmented, .board-tabs').forEach((seg, i) => {
+    const act = seg.querySelector(':scope > .on, :scope > [aria-selected="true"]');
+    let pill = seg.querySelector(':scope > .seg-pill');
+    if (!act) { if (pill) pill.remove(); return; }
+    if (!pill) { pill = document.createElement('i'); pill.className = 'seg-pill'; pill.setAttribute('aria-hidden', 'true'); seg.prepend(pill); }
+    seg.classList.add('has-pill');
+    const box = { x: act.offsetLeft, y: act.offsetTop, w: act.offsetWidth, h: act.offsetHeight };
+    const key = (seg.getAttribute('aria-label') || seg.className) + '|' + i + '|' + (location.hash.split('/').slice(0, 3).join('/'));
+    const prev = SEG_LAST.get(key);
+    const place = (b) => { pill.style.width = b.w + 'px'; pill.style.height = b.h + 'px'; pill.style.transform = `translate(${b.x}px, ${b.y}px)`; };
+    pill.style.transition = 'none';
+    if (prev && prev.act !== act.textContent && !motionOff()) {
+      place(prev.box); void pill.offsetWidth; pill.style.transition = ''; place(box);
+    } else { place(box); void pill.offsetWidth; pill.style.transition = ''; }
+    SEG_LAST.set(key, { box, act: act.textContent });
+  });
+}
+
+/* ---------- dígitos que rolam (valores em reais) ---------- */
+function rollText(el, oldTxt) {
+  const txt = el.textContent;
+  if (motionOff() || !oldTxt || oldTxt === txt) return;
+  const up = parseFloat(txt.replace(/[^\d,-]/g, '').replace(',', '.')) >= parseFloat(oldTxt.replace(/[^\d,-]/g, '').replace(',', '.'));
+  const a = [...txt], b = [...oldTxt], off = a.length - b.length;
+  el.innerHTML = a.map((c, i) => `<span class="rd${/\d/.test(c) && c !== b[i - off] ? ' ch' : ''}">${c === ' ' ? '&nbsp;' : esc(c)}</span>`).join('');
+  [...el.querySelectorAll('.rd.ch')].reverse().forEach((s, k) => s.animate(
+    [{ transform: `translateY(${up ? 55 : -55}%)`, opacity: 0, filter: 'blur(3px)' }, { transform: 'none', opacity: 1, filter: 'blur(0)' }],
+    { duration: 420, delay: k * 28, easing: 'cubic-bezier(.2, .8, .2, 1)', fill: 'backwards' }));
+  setTimeout(() => { if (el.isConnected) el.textContent = txt; }, 420 + a.length * 28 + 60);
+}
+
+/* ---------- avisos nascem do último toque ---------- */
+let lastTap = null;
+document.addEventListener('pointerdown', (e) => { lastTap = { x: e.clientX, y: e.clientY, t: Date.now() }; }, { capture: true, passive: true });
+function toastFromTap(el) {
+  if (motionOff() || !lastTap || Date.now() - lastTap.t > 1500) return;
+  requestAnimationFrame(() => {
+    const r = el.getBoundingClientRect();
+    const dx = lastTap.x - (r.left + r.width / 2), dy = lastTap.y - (r.top + r.height / 2);
+    el.animate([{ transform: `translate(${dx}px, ${dy}px) scale(.3)`, opacity: 0 }, { opacity: 1, offset: .35 }, { transform: 'none', opacity: 1 }],
+      { duration: 460, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+  });
+}
+
+/* ---------- gráficos e tabela seguem o cursor ---------- */
+document.addEventListener('pointerover', (e) => {
+  const td = e.target.closest && e.target.closest('.pl td, .pl thead th');
+  const tb = td && td.closest('.pl');
+  document.querySelectorAll('.pl .col-on').forEach((c) => c.classList.remove('col-on'));
+  if (!tb || td.cellIndex < 1) return;
+  tb.querySelectorAll('tr').forEach((tr) => { const c = tr.cells[td.cellIndex]; if (c && tr.cells.length > 2) c.classList.add('col-on'); });
+}, { passive: true });
+
+/* ---------- busca: realce que desliza entre os resultados ---------- */
+document.addEventListener('focusin', (e) => {
+  const row = e.target.closest && e.target.closest('.search-row');
+  const box = document.getElementById('gs-results');
+  if (!box) return;
+  let hl = box.querySelector(':scope > .sr-hl');
+  if (!row) { if (hl) hl.style.opacity = '0'; return; }
+  if (!hl) { hl = document.createElement('i'); hl.className = 'sr-hl'; hl.setAttribute('aria-hidden', 'true'); box.prepend(hl); hl.style.transition = 'none'; }
+  const br = box.getBoundingClientRect(), rr = row.getBoundingClientRect();
+  hl.style.width = rr.width + 'px'; hl.style.height = rr.height + 'px';
+  hl.style.transform = `translate(${rr.left - br.left}px, ${rr.top - br.top + box.scrollTop}px)`;
+  hl.style.opacity = '1';
+  void hl.offsetWidth; hl.style.transition = '';
+});
+
+/* ---------- Referências: pontos crescem perto do cursor e onda ao colar ---------- */
+document.addEventListener('pointermove', (e) => {
+  const mb = e.target.closest && e.target.closest('.mb');
+  if (!mb || motionOff()) { document.querySelectorAll('.mb.lens').forEach((m) => m.classList.remove('lens')); return; }
+  const r = mb.getBoundingClientRect();
+  mb.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+  mb.style.setProperty('--my', (e.clientY - r.top) + 'px');
+  mb.classList.add('lens');
+}, { passive: true });
+let waveFor = null; // item novo de Referências que ainda vai fazer a onda
+function mbWaveAfterRender() {
+  if (!waveFor) return;
+  const it = document.querySelector(`.mb-item[data-id="${waveFor}"]`);
+  waveFor = null;
+  if (it) { const r = it.getBoundingClientRect(); mbWave(r.left + r.width / 2, r.top + r.height / 2); }
+}
+function mbWave(x, y) {
+  const mb = document.querySelector('.mb');
+  if (!mb || motionOff()) return;
+  const r = mb.getBoundingClientRect();
+  const w = document.createElement('i');
+  w.className = 'mb-wave'; w.setAttribute('aria-hidden', 'true');
+  w.style.left = ((x ?? r.left + r.width / 2) - r.left) + 'px'; w.style.top = ((y ?? r.top + r.height / 2) - r.top) + 'px';
+  mb.appendChild(w);
+  setTimeout(() => w.remove(), 1000);
+}
+
+/* ---------- símbolo: pílulas se separam e voltam (dia concluído, meta de água) ---------- */
+function symBurst() {
+  if (motionOff()) return;
+  document.querySelectorAll('.brand .sym, .topbar .sym').forEach((el) => { el.classList.remove('burst'); void el.offsetWidth; el.classList.add('burst'); });
+  const heat = document.querySelector('.view .heat');
+  if (heat) { heat.classList.remove('wave'); void heat.offsetWidth; heat.classList.add('wave'); }
+}
+
+/* ---------- abertura: primeira vez no dia, ao carregar o app ---------- */
+function introOnce() {
+  let today = '';
+  try { today = new Date().toISOString().slice(0, 10); if (localStorage.getItem('taskhub:intro') === today) return; localStorage.setItem('taskhub:intro', today); } catch (e) { return; }
+  if (motionOff()) return;
+  const el = document.createElement('div');
+  el.className = 'intro'; el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = sym('intro-sym');
+  document.body.appendChild(el);
+  setTimeout(() => el.classList.add('out'), 1250);
+  setTimeout(() => el.remove(), 1700);
+}

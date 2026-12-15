@@ -41,6 +41,7 @@ function refNew(kind, parent, fields) {
   S.refs.push(row);
   persist('ref_nodes', row);
   justSet('ref', row.id);
+  waveFor = row.id;
   return row;
 }
 function refPreview(n) {

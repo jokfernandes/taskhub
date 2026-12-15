@@ -119,7 +119,7 @@ function pomodoroView() {
   return `
       <div class="page-head"><div><h1>Pomodoro</h1><p class="sub">Blocos de foco com pausas curtas. O tempo de foco pode ser somado a uma tarefa.</p></div></div>
       <div class="pomo">
-        <section class="card pomo-main"><img class="pomo-mark" src="brand/symbol.png" alt="" aria-hidden="true" style="transform:rotate(${MARK.a.toFixed(1)}deg)">
+        <section class="card pomo-main">${sym('pomo-mark', `transform:rotate(${MARK.a.toFixed(1)}deg)`)}
           <div class="segmented">${['focus', 'short', 'long'].map((m) => `<button type="button" class="${PM.mode === m ? 'on' : ''}" data-action="pomo-mode" data-value="${m}">${MODE_LABEL[m]}</button>`).join('')}</div>
           <div class="ring ${PM.mode === 'focus' ? '' : 'break'}">
             <svg viewBox="0 0 240 240" aria-hidden="true"><circle class="bg" cx="120" cy="120" r="104" fill="none" stroke-width="12"/><circle class="fg" id="pomo-fg" cx="120" cy="120" r="104" fill="none" stroke-width="12" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${(C * (1 - left / total)).toFixed(2)}"/></svg>
@@ -291,7 +291,7 @@ let countHash = null;
 function countUp() {
   const hash = location.hash || '#/', entered = hash !== countHash;
   countHash = hash;
-  document.querySelectorAll('.view .stat b, .view .fin-card b, .view .fg-pct, .view .proj-ring b, .view .w-num b').forEach((el, i) => {
+  document.querySelectorAll('.view .stat b, .view .fin-card b, .view .fg-pct, .view .pp-top b, .view .pc-pct, .view .w-num b').forEach((el, i) => {
     if (el.children.length) return;
     const txt = el.textContent.trim(), m = txt.match(/^([-−]?)(R\$\s?)?([\d.]+(?:,\d+)?)(%?)$/);
     if (!m) return;
@@ -300,6 +300,7 @@ function countUp() {
     COUNT.set(key, val);
     if (prev === val || motionOff() || !isFinite(val)) return;
     const fmt = (v) => (m[2] ? BRL.format(v) : `${Math.round(v)}${m[4]}`);
+    if (m[2] && !entered) { rollText(el, fmt(prev)); return; } // valor em reais mudou na mesma tela: dígitos rolam
     const t0 = performance.now(), dur = 600;
     const step = (now) => {
       if (!el.isConnected) return;
@@ -313,6 +314,7 @@ function countUp() {
 }
 // Logo dá uma volta completa (última tarefa do dia, meta batida)
 function spinLogo() {
+  symBurst();
   if (motionOff()) return;
   document.querySelectorAll('.logo-img').forEach((el) => { el.classList.remove('spin'); void el.offsetWidth; el.classList.add('spin'); });
 }

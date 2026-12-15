@@ -3,6 +3,7 @@
 
 /* ---------- início ---------- */
 async function boot() {
+  introOnce();
   applyDensity();
   applyAccent();
   render();
