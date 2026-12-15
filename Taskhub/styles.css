@@ -1837,3 +1837,23 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 .bg-aura { inset: -6vmax; }
+
+/* ---------- v56: revisão de detalhes ---------- */
+/* botões de tamanho fixo sem o recuo padrão do navegador (o ícone fica no centro) */
+:where(button) { padding: 0; }
+.check svg { display: block; }
+/* progresso do projeto em barra, com a cor do projeto */
+.proj-prog { max-width: 420px; margin: -4px 0 24px; }
+.pp-top { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; color: var(--text-2); font-size: 13px; }
+.pp-top b { font: 400 24px/1.1 var(--font-display); letter-spacing: -0.02em; color: var(--text); padding-top: 3px; }
+.proj-prog .progress { height: 8px; max-width: none; }
+.proj-prog .progress i { background: var(--pc, var(--accent)); }
+.proj-prog.full .progress i { background: var(--accent2); }
+/* número grande do destaque com respiro da borda */
+:root[data-theme] .stat.hero { padding: 26px 28px; }
+.stat.hero b { padding-top: 6px; line-height: 1; }
+:root[data-theme] .proj-prog .progress i { background: var(--pc, var(--accent)); }
+:root[data-theme] .proj-prog.full .progress i, :root[data-theme] .cl-progress.full i { background: var(--accent2); }
+/* Pomodoro: símbolo no canto sem cobrir as abas Foco, Pausa curta e Pausa longa */
+.pomo-mark { top: -78px; right: -78px; width: clamp(150px, 34%, 210px); }
+.pomo-main > .segmented { position: relative; z-index: 2; }

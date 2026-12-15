@@ -290,7 +290,7 @@ function groupView(g) {
         <button class="btn ghost only-wide" data-action="edit-project" data-id="${g.id}">${icon('edit', 16)}Editar</button>
         <div class="ph-acts only-narrow"><button type="button" class="icon-btn" data-action="edit-project" data-id="${g.id}" aria-label="Editar grupo">${icon('edit', 18)}</button></div>
       </div>
-      <div class="progress-row"><div class="progress"><i style="width:${pct}%"></i></div><span>${done} de ${ts.length} concluídas</span></div>
+      ${ts.length ? `<div style="--pc:${pcolor(g)}" class="proj-prog ${pct === 100 ? 'full' : ''}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Progresso"><div class="pp-top"><b>${pct}%</b><span>${done} de ${ts.length} concluídas</span></div><div class="progress"><i style="width:${pct}%"></i></div></div>` : ''}
       <div class="stats grp-stats">
         <div class="stat hero"><b>${ts.length - done}</b><span>${ts.length - done === 1 ? 'tarefa aberta' : 'tarefas abertas'}</span></div>
         <div class="stat"><b>${doing}</b><span>em andamento</span></div>
@@ -313,11 +313,11 @@ function projectView(p) {
   return `
       ${nested(p) ? `<a class="crumb" href="#/p/${parentOf(p).id}">${icon('chev', 13)}${pmark(parentOf(p))}${esc(parentOf(p).name)}</a>` : ''}
       <div class="page-head proj-head">
-        <div class="ph-main"><div style="min-width:0"><h1>${esc(p.name)}</h1>${p.description ? `<p class="sub">${esc(p.description)}</p>` : ''}</div>${ts.length ? `<div class="proj-ring ${pct === 100 ? 'full' : ''}" style="--pc:${pcolor(p)}" role="img" aria-label="${pct}% concluído"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18" class="pr-bg"/>${pct ? `<circle cx="22" cy="22" r="18" class="pr-fg" pathLength="100" stroke-dasharray="${pct} 100"/>` : ''}</svg><b>${pct}%</b></div>` : ''}</div>
+        <div class="ph-main"><div style="min-width:0"><h1>${esc(p.name)}</h1>${p.description ? `<p class="sub">${esc(p.description)}</p>` : ''}</div></div>
         <button class="btn ghost only-wide" data-action="edit-project" data-id="${p.id}">${icon('edit', 16)}Editar</button>
         <div class="ph-acts only-narrow"><button type="button" class="icon-btn" data-action="edit-project" data-id="${p.id}" aria-label="Editar projeto">${icon('edit', 18)}</button><button type="button" class="icon-btn" data-action="project-menu" data-id="${p.id}" aria-label="Mais ações do projeto">${icon('more', 20)}</button></div>
       </div>
-      <div class="progress-row"><div class="progress"><i style="width:${pct}%"></i></div><span>${done} de ${ts.length} concluídas</span></div>
+      ${ts.length ? `<div style="--pc:${pcolor(p)}" class="proj-prog ${pct === 100 ? 'full' : ''}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Progresso"><div class="pp-top"><b>${pct}%</b><span>${done} de ${ts.length} concluídas</span></div><div class="progress"><i style="width:${pct}%"></i></div></div>` : ''}
       ${tab !== 'activity' ? milestonesBlock(p) : ''}
       <div class="toolbar">
         <div class="segmented">${tabLink('list', 'Lista', 'list')}${tabLink('board', 'Quadro', 'board')}${tabLink('activity', 'Atividade', 'activity')}</div>
