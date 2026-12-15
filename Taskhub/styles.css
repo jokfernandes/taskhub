@@ -1513,3 +1513,6 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
   .mb-stage .mb-zoom span { display: none; }
 }
 @media (max-width: 860px) { .mb-head:not(:has(.ref-crumbs)) { display: none; } }
+/* concluído usa o segundo acento; título com espaço para o ç e o g da Manjari */
+.task.done .check, .cl-item.done .check { background: var(--accent2); border-color: var(--accent2); color: var(--accent2-ink); }
+.page-head h1 { line-height: 1.14; padding-bottom: 2px; }
