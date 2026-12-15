@@ -1950,8 +1950,9 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 :root[data-theme] .view b > .rd.rd { font-size: inherit; font-weight: inherit; color: inherit; letter-spacing: inherit; line-height: inherit; }
 
 /* ---------- v59: ilha do tempo ---------- */
-.island { position: fixed; z-index: 40; top: 14px; left: calc(50% + 150px); transform: translateX(-50%); width: 188px; height: 46px; border-radius: 999px; background: #0b0b0c; color: #f5f5f7; box-shadow: 0 12px 32px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .08); overflow: hidden; animation: isl-in var(--t-base) var(--ease-spring); transition: width .42s var(--ease-spring), height .42s var(--ease-spring), border-radius .42s var(--ease-out); }
+.island { position: fixed; z-index: 40; top: 14px; left: calc(50% + 150px); transform: translateX(-50%); width: 188px; height: 46px; border-radius: 999px; background: #0b0b0c; color: #f5f5f7; box-shadow: 0 12px 32px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .08); overflow: hidden; transition: width .42s var(--ease-spring), height .42s var(--ease-spring), border-radius .42s var(--ease-out); }
 :root[data-theme="light"] .island { box-shadow: 0 12px 30px rgba(0, 0, 0, .18); }
+.island.fresh { animation: isl-in var(--t-base) var(--ease-spring); }
 @keyframes isl-in { from { opacity: 0; transform: translateX(-50%) translateY(-10px) scale(.8); } }
 .island.open { width: min(340px, calc(100vw - 24px)); height: 196px; border-radius: 30px; }
 .island .sym-w { fill: #f5f5f7; }
@@ -1959,13 +1960,13 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 .isl-pill { position: absolute; inset: 0; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 10px; color: inherit; text-align: left; transition: opacity .18s; }
 .island.open .isl-pill { opacity: 0; pointer-events: none; }
 .isl-pill .sym { width: 24px; height: 26px; flex: none; }
-.island .sym.spin { animation: isl-spin 6s linear infinite; }
+.island .sym.spin { animation: isl-spin 6s linear infinite; animation-delay: var(--isl-ph, 0s); }
 .island.paused .sym.spin { animation-duration: 30s; }
 @keyframes isl-spin { to { transform: rotate(360deg); } }
 .isl-pill b { flex: 1; font: 100 22px/1 var(--font-display); letter-spacing: -.02em; padding-top: 4px; font-variant-numeric: tabular-nums; }
 .isl-bars { display: flex; gap: 2px; align-items: center; height: 18px; }
-.isl-bars i { width: 3px; height: 6px; border-radius: 2px; background: var(--accent2); animation: isl-eq .9s ease-in-out infinite alternate; }
-.isl-bars i:nth-child(2) { animation-delay: -.3s; } .isl-bars i:nth-child(3) { animation-delay: -.6s; } .isl-bars i:nth-child(4) { animation-delay: -.15s; }
+.isl-bars i { width: 3px; height: 6px; border-radius: 2px; background: var(--accent2); animation: isl-eq .9s ease-in-out infinite alternate; animation-delay: var(--isl-ph, 0s); }
+.isl-bars i:nth-child(2) { animation-delay: calc(var(--isl-ph, 0s) - .3s); } .isl-bars i:nth-child(3) { animation-delay: calc(var(--isl-ph, 0s) - .6s); } .isl-bars i:nth-child(4) { animation-delay: calc(var(--isl-ph, 0s) - .15s); }
 .island.paused .isl-bars i { animation: none; height: 4px; }
 @keyframes isl-eq { to { height: 17px; } }
 .isl-card { position: absolute; inset: 0; padding: 16px 16px 14px; display: grid; grid-template-rows: auto auto 1fr auto; gap: 8px; opacity: 0; transform: scale(.96); pointer-events: none; transition: opacity .2s, transform .3s var(--ease-out); }

@@ -154,7 +154,7 @@ function introOnce() {
 /* ---------- ilha do tempo: cronômetro ou Pomodoro sempre à vista ---------- */
 let islandOpen = false;
 function islandState() {
-  if (S.route.view === 'pomodoro' || pomoFull) return null;
+  if (pomoFull) return null;
   const run = realTasks().find((t) => t.timer_started_at);
   if (PM.running || (PM.remaining < pomoTotal() && PM.remaining > 0 && !run)) {
     const t = PM.taskId && getTask(PM.taskId);
@@ -168,7 +168,10 @@ function islandHTML() {
   const s = islandState();
   if (!s) { islandOpen = false; return ''; }
   const play = s.kind === 'pomo' ? 'data-action="pomo-toggle"' : `data-action="toggle-timer" data-id="${s.t.id}"`;
-  return `<div class="island ${islandOpen ? 'open' : ''} ${s.on ? '' : 'paused'}" id="island">
+  // fase contínua: o giro e as barras não recomeçam quando a tela é recriada
+  const fresh = !document.getElementById('island');
+  const ph = (Date.now() % (s.on ? 6000 : 30000)) / 1000;
+  return `<div class="island ${fresh ? 'fresh' : ''} ${islandOpen ? 'open' : ''} ${s.on ? '' : 'paused'}" id="island" style="--isl-ph:-${ph}s">
     <button type="button" class="isl-pill" data-action="island-open" aria-expanded="${islandOpen}" aria-label="${esc(s.sub)}: ${s.time}. Abrir controles">${sym('spin')}<b data-isl-time>${s.time}</b><span class="isl-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
     <div class="isl-card" role="group" aria-label="Controles do tempo">
       <div class="isl-top">${sym('spin')}<div><strong>${esc(s.title)}</strong><small>${esc(s.sub)}</small></div><button type="button" class="isl-x" data-action="island-close" aria-label="Fechar">${icon('x', 16)}</button></div>
