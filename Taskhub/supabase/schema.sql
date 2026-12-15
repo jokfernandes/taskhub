@@ -67,8 +67,12 @@ create table if not exists public.water_log (
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
   day date not null,
   cups integer not null default 0,
-  goal integer not null default 8
+  goal integer not null default 8,
+  unit text,
+  ml integer
 );
+alter table public.water_log add column if not exists unit text;
+alter table public.water_log add column if not exists ml integer;
 
 create table if not exists public.finance_items (
   id uuid primary key default gen_random_uuid(),

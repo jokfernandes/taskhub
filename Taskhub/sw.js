@@ -1,6 +1,6 @@
 // Service worker: a página vem da rede (com reserva no cache); os demais arquivos abrem do cache
 // na hora e são atualizados em segundo plano. Subir CACHE a cada versão publicada.
-const CACHE = 'taskhub-v48';
+const CACHE = 'taskhub-v49';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './store.js', './config.js', './vendor/supabase.js', './manifest.webmanifest', './icon.svg', './brand/symbol.png', './fonts/inter.woff2', './fonts/manjari-Thin.woff2', './fonts/manjari-Regular.woff2', './fonts/manjari-Bold.woff2'];
 
 self.addEventListener('install', (e) => {

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'v48'; // mesmo número do CACHE no sw.js
+  const VERSION = 'v49'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -555,6 +555,9 @@
 
   /* ---------- v4: água, marcos, ordenação, cor, links, importar, revisão ---------- */
   const colorOf = (p) => (p && COLORS.includes(p.color) ? p.color : '');
+  // Marca do projeto: bolinha colorida (projeto) ou pasta colorida (grupo). Sem cor escolhida, uma cor fixa pelo id.
+  const pcolor = (p) => colorOf(p) || COLORS[[...String(p.id || p.name || '')].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
+  const pmark = (p, size) => (p ? (isGroup(p) ? `<span class="pmark fold ${size || ''}" style="--pc:${pcolor(p)}" aria-hidden="true">${icon('folder', size === 'lg' ? 20 : 15)}</span>` : `<i class="pmark dot ${size || ''}" style="--pc:${pcolor(p)}" aria-hidden="true"></i>`) : '');
   const pdot = (p) => (colorOf(p) ? `<i class="pdot" style="background:${colorOf(p)}"></i>` : '');
   const safeUrl = (u) => (/^https?:\/\//i.test(u) ? u : '#');
   const density = () => { try { return localStorage.getItem('taskhub:density') === 'compact' ? 'compact' : 'comfortable'; } catch (e) { return 'comfortable'; } };
@@ -571,37 +574,53 @@
 
   // Água: uma linha por dia. A meta é do dia; dia novo herda a meta do último registro.
   const waterRow = (day) => S.water.find((w) => w.day === day);
-  function waterGoal() {
-    const r = waterRow(ymd(new Date()));
-    if (r) return r.goal;
-    const last = [...S.water].sort((a, b) => b.day.localeCompare(a.day))[0];
-    return last ? last.goal : 8;
-  }
+  const waterLast = () => waterRow(ymd(new Date())) || [...S.water].sort((a, b) => b.day.localeCompare(a.day))[0];
+  function waterGoal() { const r = waterLast(); return r ? r.goal : 8; }
+  // Recipiente e volume: copo ou garrafa, em ml. Linhas antigas sem esses campos ficam como copo de 250 ml.
+  function waterUnit() { const r = waterLast(); return { unit: r && r.unit === 'bottle' ? 'bottle' : 'cup', ml: r && r.ml ? r.ml : (r && r.unit === 'bottle' ? 500 : 250) }; }
   function waterSet(patch) {
     const day = ymd(new Date());
     let r = waterRow(day);
     if (!r) {
+      const prev = waterLast();
       r = { id: detUUID(`water:${(S.user && S.user.id) || 'local'}:${day}`), day, cups: 0, goal: waterGoal() };
+      if (prev && prev.unit) { r.unit = prev.unit; r.ml = prev.ml; }
       S.water.push(r);
     }
     Object.assign(r, patch);
     persist('water_log', r);
   }
+  const litros = (ml) => (ml >= 1000 ? `${(ml / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} L` : `${ml} ml`);
   function waterCard() {
     const cups = (waterRow(ymd(new Date())) || {}).cups || 0;
-    const goal = waterGoal();
-    const pct = clamp(Math.round((cups / goal) * 100), 0, 100);
-    return `<section class="card water">
-      <div class="w-main"><div class="w-lbl">${icon('droplet', 14)} Água hoje</div>
-        <b>${cups}<span class="w-lbl"> de ${goal} copos</span></b>
-        <div class="progress"><i style="width:${pct}%"></i></div></div>
-      <div class="w-acts">
-        <button class="round-btn" data-action="water-sub" aria-label="Remover um copo">−</button>
-        <button class="btn primary water-big" data-action="water-add">${icon('plus', 16)}Tomei um copo</button>
-        <div class="w-edit">
-          <button type="button" class="link-btn" data-action="water-edit" aria-expanded="${S.waterEdit}">${S.waterEdit ? 'Fechar' : 'Editar meta'}</button>
-          ${S.waterEdit ? `<label class="w-goal">Meta <input class="input" type="number" id="water-goal" min="1" max="30" value="${goal}" aria-label="Meta de copos por dia"></label>` : ''}
-        </div>
+    const goal = waterGoal(), { unit, ml } = waterUnit();
+    const one = unit === 'bottle' ? 'garrafa' : 'copo', many = unit === 'bottle' ? 'garrafas' : 'copos';
+    const pct = clamp(cups / goal, 0, 1), full = cups >= goal;
+    const lvl = (1 - pct) * 100; // 0 = cheio
+    return `<section class="card water ${full ? 'full' : ''}">
+      <button type="button" class="w-orb" data-action="water-add" aria-label="Tomei ${unit === 'bottle' ? 'uma' : 'um'} ${one} de ${ml} ml. ${cups} de ${goal} hoje.">
+        <svg viewBox="0 0 120 120" aria-hidden="true"><defs>
+          <clipPath id="w-clip"><circle cx="60" cy="60" r="54"/></clipPath>
+          <linearGradient id="w-grad" gradientUnits="userSpaceOnUse" x1="60" y1="114" x2="60" y2="6"><stop offset="0" stop-color="var(--blob2)"/><stop offset=".5" stop-color="var(--blob1)"/><stop offset="1" stop-color="var(--blob3)"/></linearGradient>
+          <mask id="w-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="120"><g class="w-level" style="transform:translateY(${(6 + lvl * 1.08).toFixed(1)}px)">
+            <path class="w-wave w2" d="M0 8 Q15 0 30 8 T60 8 T90 8 T120 8 T150 8 T180 8 T210 8 T240 8 V140 H0Z"/>
+            <path class="w-wave" d="M0 8 Q15 16 30 8 T60 8 T90 8 T120 8 T150 8 T180 8 T210 8 T240 8 V140 H0Z"/></g></mask></defs>
+          <circle cx="60" cy="60" r="54" class="w-glass"/>
+          <rect x="0" y="0" width="120" height="120" fill="url(#w-grad)" mask="url(#w-mask)" clip-path="url(#w-clip)"/>
+          <circle cx="60" cy="60" r="54" class="w-rim"/>
+        </svg>
+        <span class="w-num"><b>${cups}</b></span>
+      </button>
+      <div class="w-info">
+        <div class="w-top"><span class="w-lbl">${icon('droplet', 14)}Água hoje</span>
+          <span class="w-tools"><button type="button" class="icon-btn sm" data-action="water-sub" aria-label="Desfazer ${unit === 'bottle' ? 'uma' : 'um'} ${one}" title="Desfazer ${one}" ${cups ? '' : 'disabled'}>${icon('reset', 15)}</button><button type="button" class="icon-btn sm ${S.waterEdit ? 'on' : ''}" data-action="water-edit" aria-expanded="${S.waterEdit}" aria-label="Editar meta e recipiente" title="Editar meta e recipiente">${icon('sliders', 15)}</button></span></div>
+        <b class="w-vol">${litros(cups * ml)}<small> de ${litros(goal * ml)}</small></b>
+        <p class="w-sub">${cups} de ${goal} ${many}. ${full ? 'Meta do dia batida.' : `Faltam ${goal - cups} ${goal - cups === 1 ? one : many} de ${ml} ml. Toque no círculo a cada ${one}.`}</p>
+        ${S.waterEdit ? `<div class="w-edit">
+          <div class="segmented sm" role="group" aria-label="Recipiente">${[['cup', 'Copo'], ['bottle', 'Garrafa']].map(([k, l]) => `<button type="button" class="${unit === k ? 'on' : ''}" data-action="water-unit" data-value="${k}" aria-pressed="${unit === k}">${l}</button>`).join('')}</div>
+          <label class="w-field">ml cada<input class="input" type="number" id="water-ml" min="50" max="3000" step="50" value="${ml}"></label>
+          <label class="w-field">Meta<input class="input" type="number" id="water-goal" min="1" max="30" value="${goal}" aria-label="Meta de ${many} por dia"></label>
+        </div>` : ''}
       </div></section>`;
   }
 
@@ -661,7 +680,11 @@
   function patchWater(action) {
     const el = document.querySelector('section.card.water');
     if (!el || S.waterEdit) { render(); return; }
+    const oldLvl = el.querySelector('.w-level'), from = oldLvl ? oldLvl.style.transform : '';
     el.outerHTML = waterCard();
+    const lvl = document.querySelector('section.card.water .w-level');
+    if (lvl && from) { const to = lvl.style.transform; lvl.style.transform = from; void lvl.getBoundingClientRect(); lvl.style.transform = to; }
+    if (action === 'water-add') { const o = document.querySelector('section.card.water .w-orb'); if (o) o.classList.add('pop'); }
     const b = document.querySelector(`section.card.water [data-action="${action}"]`);
     if (b) b.focus({ preventScroll: true });
   }
@@ -758,7 +781,7 @@
     return `<section class="card time-rep" style="margin-top:14px"><h2>Tempo por projeto <small>${hours(total)}</small></h2>
       <div class="time-tools"><select class="select" id="time-period" aria-label="Período do relatório">${TIME_PERIODS.map(([k, l]) => `<option value="${k}" ${(S.timePeriod || 'month') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <button type="button" class="btn" data-action="time-csv" ${ts.length ? '' : 'disabled'}>${icon('download', 15)}Exportar CSV</button></div>
-      ${rows.length ? `<ul class="time-list">${rows.map(([pid, sec]) => { const p = getProject(pid); return `<li><span class="time-name">${esc(p.emoji)} ${esc(pathName(p))}</span><b>${hours(sec)}</b><span class="progress"><i style="width:${Math.round((sec / max) * 100)}%"></i></span></li>`; }).join('')}</ul>`
+      ${rows.length ? `<ul class="time-list">${rows.map(([pid, sec]) => { const p = getProject(pid); return `<li><span class="time-name">${pmark(p)}${esc(pathName(p))}</span><b>${hours(sec)}</b><span class="progress"><i style="width:${Math.round((sec / max) * 100)}%"></i></span></li>`; }).join('')}</ul>`
         : '<div class="empty sm"><p>Nenhum tempo registrado neste período. Use o cronômetro das tarefas.</p></div>'}</section>`;
   }
   function timeCsv() {
@@ -930,7 +953,7 @@
     const due = dueInfo(t);
     return `<div class="task ${t.status === 'done' ? 'done' : ''} ${S.justDone === t.id ? 'just' : ''}" ${dragAttr()} data-card="${t.id}" data-action="open-task" data-id="${t.id}">
       <button class="check" data-action="toggle-task" data-id="${t.id}" aria-label="${t.status === 'done' ? 'Reabrir' : 'Concluir'} tarefa">${icon('check', 14)}</button>
-      ${mode === 'proj' ? `<span title="${esc((getProject(t.project_id) || {}).name || '')}">${esc((getProject(t.project_id) || {}).emoji || '')}</span>` : ''}
+      ${mode === 'proj' ? `<span title="${esc((getProject(t.project_id) || {}).name || '')}">${getProject(t.project_id) ? pmark(getProject(t.project_id)) : ''}</span>` : ''}
       <i class="pdot p${t.priority}" title="Prioridade ${t.priority} de 5" aria-hidden="true"></i>
       <span class="t-title"><button type="button" class="t-link" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></span>
       <span class="t-meta">
@@ -977,7 +1000,7 @@
     const cl = clStats(t);
     const run = !!t.timer_started_at;
     return `<div class="dcard ${run ? 'run' : ''}" data-action="open-task" data-id="${t.id}">
-      <div class="d-top"><span>${esc(p ? p.emoji : '')} ${esc(p ? p.name : '')}</span>${prioTag(t.priority)}</div>
+      <div class="d-top"><span>${p ? pmark(p) : ''}${esc(p ? p.name : '')}</span>${prioTag(t.priority)}</div>
       <div class="d-title"><button type="button" class="t-link" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></div>
       ${cl.total ? `<div class="d-cl"><div class="progress"><i style="width:${Math.round((cl.done / cl.total) * 100)}%"></i></div>${cl.done}/${cl.total}</div>` : ''}
       <div class="d-foot">
@@ -1014,7 +1037,7 @@
         html += `<div class="tl-item act-${a.type} grouped">
           <span class="tl-dot">${icon(meta.icon, 14)}</span>
           <div class="tl-body">
-            <div class="what"><b>${meta.verb}</b> ${plural(names.length, 'tarefa', 'tarefas')}${proj ? ` <span class="tl-proj">em ${pdot(proj)}${esc(proj.emoji)} ${esc(proj.name)}</span>` : ''}</div>
+            <div class="what"><b>${meta.verb}</b> ${plural(names.length, 'tarefa', 'tarefas')}${proj ? ` <span class="tl-proj">em ${pmark(proj)}${esc(proj.name)}</span>` : ''}</div>
             <div class="tl-names">${shown}</div>
             <div class="when">${timeLabel(a._group[a._group.length - 1].created_at)} a ${timeLabel(a.created_at)}</div>
           </div>
@@ -1029,7 +1052,7 @@
       html += `<div class="tl-item act-${a.type} ${clickable ? 'click' : ''}" ${clickable ? `data-action="open-task" data-id="${a.task_id}"` : ''}>
         <span class="tl-dot">${icon(meta.icon, 14)}</span>
         <div class="tl-body">
-          <div class="what"><b>${meta.verb}</b> ${esc(String(a.message).replace(/^#\d+\s+/, ''))}${proj ? ` <span class="tl-proj">em ${pdot(proj)}${esc(proj.emoji)} ${esc(proj.name)}</span>` : ''}</div>
+          <div class="what"><b>${meta.verb}</b> ${esc(String(a.message).replace(/^#\d+\s+/, ''))}${proj ? ` <span class="tl-proj">em ${pmark(proj)}${esc(proj.name)}</span>` : ''}</div>
           <div class="when">${timeLabel(a.created_at)}</div>
         </div>
       </div>`;
@@ -1245,7 +1268,7 @@
           </div>
           <div class="field"><label for="pomo-task">Tarefa em foco</label>
             <select class="select" id="pomo-task"><option value="">Nenhuma</option>
-              ${open.map((t) => { const p = getProject(t.project_id); return `<option value="${t.id}" ${PM.taskId === t.id ? 'selected' : ''}>${esc(p ? p.emoji : '')} ${esc(t.title)}</option>`; }).join('')}
+              ${open.map((t) => { const p = getProject(t.project_id); return `<option value="${t.id}" ${PM.taskId === t.id ? 'selected' : ''}>${esc(t.title)}</option>`; }).join('')}
             </select></div>
         </section>
         <section class="card">
@@ -1415,7 +1438,7 @@
       const grp = isGroup(p);
       const folded = grp && !reorderMode && foldSet.has(p.id) && !(v === 'project' && kidsOf(p).some((k) => k.id === S.route.id));
       return `<div class="nav-row ${child ? 'child' : ''}" data-pid="${p.id}" ${drag ? `draggable="true" data-pdrag="${p.id}"` : ''}>
-        ${reorderMode ? `<span class="nav-grip" aria-hidden="true">${icon('grip', 16)}</span>` : ''}<a class="nav-item ${v === 'project' && S.route.id === p.id ? 'active' : ''}" href="#/p/${p.id}" title="${esc(p.name)}"${act}><span class="emoji">${esc(p.emoji)}</span>${pdot(p)}<span class="grow">${esc(p.name)}</span>${reorderMode ? '' : `<span class="count">${cnt(p)}</span>`}</a>
+        ${reorderMode ? `<span class="nav-grip" aria-hidden="true">${icon('grip', 16)}</span>` : ''}<a class="nav-item ${v === 'project' && S.route.id === p.id ? 'active' : ''}" href="#/p/${p.id}" title="${esc(p.name)}"${act}>${pmark(p)}<span class="grow">${esc(p.name)}</span>${reorderMode ? '' : `<span class="count">${cnt(p)}</span>`}</a>
         ${reorderMode ? mv(p, sibs, i) : grp ? `<button type="button" class="icon-btn sm nav-fold ${folded ? '' : 'open'}" data-action="proj-fold" data-id="${p.id}" aria-expanded="${!folded}" aria-label="${folded ? 'Expandir' : 'Recolher'} ${esc(p.name)}">${icon('chev', 15)}</button>` : ''}
       </div>${grp && !folded ? kidsOf(p).map((k, j, arr) => row(k, arr, j, true)).join('') : ''}`;
     };
@@ -1571,7 +1594,7 @@
       heat: () => `<section class="card"><h2>Contribuições <small class="heat-sub">${heatSub(hm.total, hm.weeks)}</small></h2><div class="heat-wrap" data-weeks="${hm.weeks}">${hm.inner}</div>${hm.legend}${heatDayList()}</section>`,
       deadlines: () => `<section class="card"><h2>Próximos prazos</h2>
           ${deadlines.length
-            ? `<div class="dl">${deadlines.map((t) => { const d = dueInfo(t); const p = getProject(t.project_id); return `<div class="dl-item" data-action="open-task" data-id="${t.id}">${prioTag(t.priority)}<span class="t-title"><button type="button" class="t-link" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></span><span class="due ${d.overdue ? 'overdue' : ''}">${icon('calendar', 13)}${d.label}</span><span class="emoji" title="${esc(p ? p.name : '')}">${esc(p ? p.emoji : '')}</span></div>`; }).join('')}</div>`
+            ? `<div class="dl">${deadlines.map((t) => { const d = dueInfo(t); const p = getProject(t.project_id); return `<div class="dl-item" data-action="open-task" data-id="${t.id}">${prioTag(t.priority)}<span class="t-title"><button type="button" class="t-link" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></span><span class="due ${d.overdue ? 'overdue' : ''}">${icon('calendar', 13)}${d.label}</span>${p ? `<span title="${esc(p.name)}">${pmark(p)}</span>` : ''}</div>`; }).join('')}</div>`
             : '<div class="empty sm"><p>Defina uma data em uma tarefa e ela aparece aqui.</p></div>'}
         </section>`,
       activity: () => `<section class="card"><h2>Atividade recente</h2>${timeline(S.activity.filter((a) => !isArchived(getProject(a.project_id))).slice(0, 60), { showProject: true, max: 8 })}</section>`
@@ -1607,8 +1630,8 @@
     const done = ts.filter((t) => t.status === 'done').length;
     const pct = ts.length ? Math.round((done / ts.length) * 100) : 0;
     return `<a class="proj-card ${colorOf(p) ? 'has-color' : ''} ${grp ? 'is-group' : ''}" ${colorOf(p) ? `style="--c:${colorOf(p)}"` : ''} href="#/p/${p.id}">
-      <div class="top"><span class="emoji">${esc(p.emoji)}</span><div style="min-width:0"><h3>${esc(p.name)}</h3>${p.description ? `<p>${esc(p.description)}</p>` : ''}</div>${grp ? `<span class="grp-tag">${icon('folder', 12)}Grupo</span>` : ''}</div>
-      ${grp && kids.length ? `<div class="kid-chips">${kids.slice(0, 4).map((k) => `<span>${esc(k.emoji)} ${esc(k.name)}</span>`).join('')}${kids.length > 4 ? `<span>+${kids.length - 4}</span>` : ''}</div>` : ''}
+      <div class="top">${pmark(p, 'lg')}<div style="min-width:0"><h3>${esc(p.name)}</h3>${p.description ? `<p>${esc(p.description)}</p>` : ''}</div>${grp ? `<span class="grp-tag">${icon('folder', 12)}Grupo</span>` : ''}</div>
+      ${grp && kids.length ? `<div class="kid-chips">${kids.slice(0, 4).map((k) => `<span>${pmark(k)}${esc(k.name)}</span>`).join('')}${kids.length > 4 ? `<span>+${kids.length - 4}</span>` : ''}</div>` : ''}
       <div class="progress-row" style="margin:0"><div class="progress"><i style="width:${pct}%"></i></div><small>${pct}%</small></div>
       <small>${grp ? `${plural(kids.length, 'projeto', 'projetos')} · ` : ''}${plural(ts.length - done, 'aberta', 'abertas')} · ${plural(done, 'concluída', 'concluídas')}</small>
     </a>`;
@@ -1683,7 +1706,7 @@
     const pct = ts.length ? Math.round((done / ts.length) * 100) : 0;
     return `
       <div class="page-head proj-head">
-        <div class="ph-main"><div class="emoji-lg">${esc(g.emoji)}</div><div style="min-width:0"><h1>${esc(g.name)}</h1>${g.description ? `<p class="sub">${esc(g.description)}</p>` : ''}</div></div>
+        <div class="ph-main"><div style="min-width:0"><h1>${esc(g.name)}</h1>${g.description ? `<p class="sub">${esc(g.description)}</p>` : ''}</div></div>
         <button class="btn ghost only-wide" data-action="edit-project" data-id="${g.id}">${icon('edit', 16)}Editar</button>
         <div class="ph-acts only-narrow"><button type="button" class="icon-btn" data-action="edit-project" data-id="${g.id}" aria-label="Editar grupo">${icon('edit', 18)}</button></div>
       </div>
@@ -1708,9 +1731,9 @@
     const tab = S.route.tab;
     const tabLink = (id, label, ic) => `<a href="#/p/${p.id}${id === 'list' ? '' : '/' + id}" class="${tab === id ? 'on' : ''}">${icon(ic, 15)}${label}</a>`;
     return `
-      ${nested(p) ? `<a class="crumb" href="#/p/${parentOf(p).id}">${icon('chev', 13)}${esc(parentOf(p).emoji)} ${esc(parentOf(p).name)}</a>` : ''}
+      ${nested(p) ? `<a class="crumb" href="#/p/${parentOf(p).id}">${icon('chev', 13)}${pmark(parentOf(p))}${esc(parentOf(p).name)}</a>` : ''}
       <div class="page-head proj-head">
-        <div class="ph-main"><div class="emoji-lg">${esc(p.emoji)}</div><div style="min-width:0"><h1>${esc(p.name)}</h1>${p.description ? `<p class="sub">${esc(p.description)}</p>` : ''}</div>${ts.length ? `<div class="proj-ring ${pct === 100 ? 'full' : ''}" role="img" aria-label="${pct}% concluído"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18" class="pr-bg"/><circle cx="22" cy="22" r="18" class="pr-fg" pathLength="100" stroke-dasharray="${pct} 100"/></svg><b>${pct}%</b></div>` : ''}</div>
+        <div class="ph-main"><div style="min-width:0"><h1>${esc(p.name)}</h1>${p.description ? `<p class="sub">${esc(p.description)}</p>` : ''}</div>${ts.length ? `<div class="proj-ring ${pct === 100 ? 'full' : ''}" style="--pc:${pcolor(p)}" role="img" aria-label="${pct}% concluído"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18" class="pr-bg"/>${pct ? `<circle cx="22" cy="22" r="18" class="pr-fg" pathLength="100" stroke-dasharray="${pct} 100"/>` : ''}</svg><b>${pct}%</b></div>` : ''}</div>
         <button class="btn ghost only-wide" data-action="edit-project" data-id="${p.id}">${icon('edit', 16)}Editar</button>
         <div class="ph-acts only-narrow"><button type="button" class="icon-btn" data-action="edit-project" data-id="${p.id}" aria-label="Editar projeto">${icon('edit', 18)}</button><button type="button" class="icon-btn" data-action="project-menu" data-id="${p.id}" aria-label="Mais ações do projeto">${icon('more', 20)}</button></div>
       </div>
@@ -1834,7 +1857,7 @@
   }
 
   const projectChoices = (t) => liveProjects().filter((p) => p.id !== t.project_id)
-    .map((p) => `<button type="button" class="nav-item" data-action="move-project" data-id="${t.id}" data-value="${p.id}"><span class="emoji">${esc(p.emoji)}</span>${pdot(p)}<span class="grow">${esc(pathName(p))}</span></button>`).join('');
+    .map((p) => `<button type="button" class="nav-item" data-action="move-project" data-id="${t.id}" data-value="${p.id}">${pmark(p)}<span class="grow">${esc(pathName(p))}</span></button>`).join('');
   function moveSheet(id) {
     const t = getTask(id);
     if (!t) return;
@@ -1874,7 +1897,7 @@
       <div class="sheet-title">Nova tarefa</div>
       <form data-form="sheet-add" autocomplete="off">
         <input class="input" id="sa-title" name="title" placeholder="O que precisa ser feito?" required maxlength="120" aria-label="Título">
-        ${live.length > 1 ? `<select class="select" name="project" aria-label="Projeto">${live.map((p) => `<option value="${p.id}" ${p.id === cur ? 'selected' : ''}>${esc(p.emoji)} ${esc(pathName(p))}</option>`).join('')}</select>` : `<input type="hidden" name="project" value="${cur}">`}
+        ${live.length > 1 ? `<select class="select" name="project" aria-label="Projeto">${live.map((p) => `<option value="${p.id}" ${p.id === cur ? 'selected' : ''}>${esc(pathName(p))}</option>`).join('')}</select>` : `<input type="hidden" name="project" value="${cur}">`}
         <div class="split">
           <label class="field-in"><span class="lbl">Prazo</span><input class="input" type="date" name="due" aria-label="Prazo"></label>
           <label class="field-in"><span class="lbl">Prioridade</span><select class="select" name="priority" aria-label="Prioridade">${[1, 2, 3, 4, 5].map((k) => `<option value="${k}" ${k === 3 ? 'selected' : ''}>${PRIO[k]}</option>`).join('')}</select></label>
@@ -2024,7 +2047,7 @@
     const links = `${t.links.map((l) => `<div class="link-item"><a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.title)}</a><button type="button" class="icon-btn sm" data-action="link-remove" data-value="${l.id}" aria-label="Remover link">${icon('x', 14)}</button></div>`).join('')}
       <div class="link-add"><input class="input" id="d-link-title" placeholder="Título (opcional)" aria-label="Título do link"><input class="input" id="d-link-url" placeholder="Cole o link e Enter" aria-label="Endereço do link"></div>`;
     return `<aside class="drawer" role="dialog" aria-label="${tpl ? 'Tarefa recorrente' : 'Tarefa'}">
-      <div class="drawer-head"><span>${esc(p.emoji)} ${esc(p.name)} · ${tpl ? 'Recorrente' : 'Tarefa'}${arch ? ' · Arquivada' : ''}</span>
+      <div class="drawer-head"><span>${pmark(p)}${esc(p.name)} · ${tpl ? 'Recorrente' : 'Tarefa'}${arch ? ' · Arquivada' : ''}</span>
         <span><span class="d-menu-wrap"><button type="button" class="icon-btn" data-action="d-menu" aria-label="Mais ações" aria-expanded="false" aria-controls="d-menu">${icon('more', 20)}</button>
           <div class="d-menu" id="d-menu" hidden>
             <div data-pane="main">
@@ -2133,14 +2156,11 @@
       <form data-form="project" data-id="${p ? p.id : ''}">
         ${!p ? '<div class="field"><label for="pj-kind">Tipo</label><select class="select" id="pj-kind" name="kind"><option value="project">Projeto (tem tarefas)</option><option value="group">Grupo (reúne projetos)</option></select></div>' : ''}
         <div class="field"><label for="pj-name">Nome</label><input class="input" id="pj-name" name="name" value="${esc(p ? p.name : '')}" placeholder="Ex.: Site portfólio" required maxlength="60"></div>
-        ${!grp && groups.length ? `<div class="field" id="pj-parent-wrap"><label for="pj-parent">Dentro de</label><select class="select" id="pj-parent" name="parent"><option value="">Nenhum grupo</option>${groups.map((g) => `<option value="${g.id}" ${g.id === curParent ? 'selected' : ''}>${esc(g.emoji)} ${esc(g.name)}</option>`).join('')}</select></div>` : ''}
+        ${!grp && groups.length ? `<div class="field" id="pj-parent-wrap"><label for="pj-parent">Dentro de</label><select class="select" id="pj-parent" name="parent"><option value="">Nenhum grupo</option>${groups.map((g) => `<option value="${g.id}" ${g.id === curParent ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div>` : ''}
         <div class="field"><label for="pj-desc">Descrição</label><input class="input" id="pj-desc" name="description" value="${esc(p ? p.description : '')}" placeholder="Opcional" maxlength="120"></div>
-        <div class="field"><label for="pj-emoji">Ícone</label>
-          <input class="input emoji-input" id="pj-emoji" name="emoji" value="${esc(emoji)}" placeholder="😀" autocomplete="off" aria-label="Emoji do projeto">
-          <div class="note" style="margin:0">Digite ou cole qualquer emoji. No computador: Win + . (Windows) ou Ctrl + Cmd + Espaço (Mac).</div>
-          <div class="emoji-pick">${EMOJIS.map((e) => `<button type="button" class="${e === emoji ? 'on' : ''}" data-action="pick-emoji" data-value="${e}" aria-label="Ícone ${e}" aria-pressed="${e === emoji}">${e}</button>`).join('')}</div></div>
+        <input type="hidden" name="emoji" value="${esc(emoji)}">
         <div class="field"><span class="lbl">Cor</span><input type="hidden" name="color" value="${esc(colorOf(p))}">
-          <div class="color-pick"><button type="button" class="sw none ${!colorOf(p) ? 'on' : ''}" data-action="pick-color" data-value="" aria-label="Sem cor" aria-pressed="${!colorOf(p)}"></button>${COLORS.map((c) => `<button type="button" class="sw ${colorOf(p) === c ? 'on' : ''}" style="background:${c}" data-action="pick-color" data-value="${c}" aria-label="${COLOR_NAMES[COLORS.indexOf(c)]}" title="${COLOR_NAMES[COLORS.indexOf(c)]}" aria-pressed="${colorOf(p) === c}"></button>`).join('')}</div></div>
+          <div class="color-pick"><button type="button" class="sw none ${!colorOf(p) ? 'on' : ''}" data-action="pick-color" data-value="" aria-label="Cor automática" title="Cor automática" aria-pressed="${!colorOf(p)}"></button>${COLORS.map((c) => `<button type="button" class="sw ${colorOf(p) === c ? 'on' : ''}" style="background:${c}" data-action="pick-color" data-value="${c}" aria-label="${COLOR_NAMES[COLORS.indexOf(c)]}" title="${COLOR_NAMES[COLORS.indexOf(c)]}" aria-pressed="${colorOf(p) === c}"></button>`).join('')}</div></div>
         <div class="acts">
           ${p ? `<div class="l"><button type="button" class="btn" data-action="archive-project" data-id="${p.id}">${icon('archive', 15)}Arquivar</button><button type="button" class="btn danger ghost" data-action="delete-project" data-id="${p.id}">Excluir</button></div>` : '<span></span>'}
           <div class="r"><button type="button" class="btn" data-action="close-overlay">Cancelar</button><button class="btn primary" type="submit">${p ? 'Salvar' : 'Criar'}</button></div>
@@ -2178,7 +2198,7 @@
     drawerId = null; dlgRec = null;
     blurIn(overlay); overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="dialog" aria-label="Projetos arquivados">
       <h2>Projetos arquivados</h2>
-      <ul class="arch-list">${list.map((p) => `<li><span class="emoji">${esc(p.emoji)}</span><span class="fin-txt"><b>${esc(p.name)}</b><small>${isGroup(p) ? plural(S.projects.filter((k) => k.parent_id === p.id).length, 'projeto', 'projetos') : plural(S.tasks.filter((t) => t.project_id === p.id && !t.recurrence).length, 'tarefa', 'tarefas')} · desde ${shortDate(ymd(new Date(p.archived_at)))}</small></span>
+      <ul class="arch-list">${list.map((p) => `<li>${pmark(p, 'lg')}<span class="fin-txt"><b>${esc(p.name)}</b><small>${isGroup(p) ? plural(S.projects.filter((k) => k.parent_id === p.id).length, 'projeto', 'projetos') : plural(S.tasks.filter((t) => t.project_id === p.id && !t.recurrence).length, 'tarefa', 'tarefas')} · desde ${shortDate(ymd(new Date(p.archived_at)))}</small></span>
         <button type="button" class="btn" data-action="restore-project" data-id="${p.id}" aria-label="Restaurar ${esc(p.name)}">Restaurar</button>
         <button type="button" class="icon-btn" data-action="delete-project" data-id="${p.id}" aria-label="Excluir ${esc(p.name)}">${icon('trash', 17)}</button></li>`).join('')}</ul>
       <p class="dlg-text">A busca geral ainda encontra as tarefas destes projetos.</p>
@@ -2227,7 +2247,7 @@
     if (!r.tasks.length && !r.fin.length) return '<p class="search-hint">Nada encontrado. Tente outra palavra.</p>';
     const row = (kind, id, line, ico, title, sub, done) => `<li><button type="button" class="search-row ${done ? 'done' : ''}" data-action="search-open" data-kind="${kind}" data-id="${id}" data-line="${line}"><span class="search-ico">${ico}</span><span class="fin-txt"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button></li>`;
     const group = (title, items, max, draw) => (items.length ? `<section><h3>${title} <small>${items.length}</small></h3><ul>${items.slice(0, max).map(draw).join('')}</ul>${items.length > max ? `<p class="search-hint">Mais ${items.length - max}. Digite mais para refinar.</p>` : ''}</section>` : '');
-    return group('Tarefas', r.tasks, 20, (t) => { const p = getProject(t.project_id); return row('task', t.id, '', esc(p.emoji), t.title, `${isArchived(p) ? 'Arquivada · ' : ''}${p.name} · ${t.recurrence ? 'Recorrente' : STATUS[t.status]}`, t.status === 'done'); })
+    return group('Tarefas', r.tasks, 20, (t) => { const p = getProject(t.project_id); return row('task', t.id, '', pmark(p), t.title, `${isArchived(p) ? 'Arquivada · ' : ''}${p.name} · ${t.recurrence ? 'Recorrente' : STATUS[t.status]}`, t.status === 'done'); })
       + group('Finanças', r.fin, 12, (f) => row('fin', f.id, f.line, icon(FIN[f.it.kind].ico, 16), f.title, f.sub));
   }
   function searchDialog() {
@@ -2639,7 +2659,8 @@
         break;
       }
       case 'fin-pay-clear': { const it = finItem(el.dataset.id); if (it) { finSetPay(it, S.finMonth, { amount: null }); render(); toast('Usando a soma dos lançamentos'); } break; }
-      case 'fin-tab': S.finTab = el.dataset.value; render(); break;
+      case 'fin-tab': S.finTab = el.dataset.value; render(); if (S.finTab === 'plan') window.scrollTo(0, 0); break;
+      case 'fin-open-plan': S.finMonth = el.dataset.month; S.finTab = 'month'; render(); break;
       case 'fin-type': S.finF.type = el.dataset.value; render(); break;
       case 'fin-clear': S.finF = { q: '', type: 'all', status: 'all', sort: S.finF.sort }; render(); break;
       case 'fin-line-new': finLineDialog(el.dataset.id, null); break;
@@ -2692,6 +2713,7 @@
         break;
       }
       case 'water-edit': S.waterEdit = !S.waterEdit; render(); break;
+      case 'water-unit': { const u = el.dataset.value, cur = waterUnit(); waterSet({ unit: u, ml: u === cur.unit ? cur.ml : u === 'bottle' ? 500 : 250 }); render(); break; }
       case 'toggle-filters': { S.filtersOpen = !S.filtersOpen; const tl = document.querySelector('.tools'); if (tl) tl.classList.toggle('open', S.filtersOpen); el.setAttribute('aria-expanded', String(S.filtersOpen)); break; }
       case 'time-csv': timeCsv(); break;
       case 'backup-later': lsSet('taskhub:backupsnooze', Date.now() + 7 * DAY_MS); render(); break;
@@ -2993,6 +3015,7 @@
     if (el.id === 'accent-custom') { appearanceDialog(); return; }
     if (el.id === 'time-period') { S.timePeriod = el.value; render(); const s = document.getElementById('time-period'); if (s) s.focus({ preventScroll: true }); return; }
     if (el.id === 'pj-kind') { const g = el.value === 'group', w = document.getElementById('pj-parent-wrap'), sl = document.getElementById('pj-parent'); if (w) w.hidden = g; if (sl) sl.disabled = g; return; }
+    if (el.id === 'water-ml') { waterSet({ unit: waterUnit().unit, ml: clamp(Math.round(parseInt(el.value, 10) || waterUnit().ml), 50, 3000) }); render(); return; }
     if (el.id === 'water-goal') { waterSet({ goal: clamp(parseInt(el.value, 10) || waterGoal(), 1, 30) }); render(); return; }
     if (el.id === 'sheet-due') {
       const tt = getTask(el.closest('.sheet').dataset.task);
@@ -3919,7 +3942,7 @@
     const p = Math.max(0, Math.min(100, pct)), a = Math.PI * (1 - p / 100), x = 100 + 80 * Math.cos(a), y = 100 - 80 * Math.sin(a);
     return `<div class="fin-gauge" role="img" aria-label="${p}% das contas do mês pagas"><svg viewBox="0 0 200 112" aria-hidden="true"><defs><linearGradient id="fg-grad" gradientUnits="userSpaceOnUse" x1="20" y1="0" x2="180" y2="0"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent2)"/></linearGradient></defs>
       <path d="M20 100A80 80 0 0 1 180 100" class="fg-track"/>${p > 0 ? `<path d="M20 100A80 80 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)}" class="fg-fill"/>` : ''}</svg>
-      <div class="fg-mid"><b>${p}%</b><small>${sub}</small></div></div>`;
+      <b class="fg-pct">${p}%</b></div><p class="fg-sub">${sub}</p>`;
   }
   function finTabs() {
     return `<div class="segmented fin-tabs" role="tablist" aria-label="Seções de finanças">${[['month', 'Mês'], ['cards', 'Cartões'], ['recv', 'A receber'], ['savings', 'Reservas']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${S.finTab === k}" class="${S.finTab === k ? 'on' : ''}" data-action="fin-tab" data-value="${k}">${l}</button>`).join('')}</div>`;
@@ -4020,10 +4043,12 @@
       <div class="fin-gauges">
         <section class="card fin-gauge-card"><h2>${icon('check', 16)}Pago no mês</h2>${finGauge(pct, `${money(T.paidOut)} de ${money(T.out)}`)}</section>
         <section class="card"><h2>${icon('wallet', 16)}Gastos do mês <small>${money(T.out)}</small></h2>${finChartMonth(T)}</section>
-        <section class="card"><h2>${icon('calendar', 16)}Próximos meses</h2>${finChartYear()}</section>
+        <section class="card fin-open"><h2>${icon('calendar', 16)}Próximos meses<button type="button" class="icon-btn sm fin-arrow" data-action="fin-tab" data-value="plan" aria-label="Abrir planejamento mês a mês" title="Planejamento mês a mês">${icon('expand', 15)}</button></h2>${finChartYear()}<button type="button" class="fin-open-hit" data-action="fin-tab" data-value="plan" tabindex="-1" aria-hidden="true"></button></section>
       </div>
       <div class="section-title"><span>Contas do mês</span><button type="button" class="btn primary sm" data-action="fin-new-sheet">${icon('plus', 16)}Adicionar</button></div>
       ${finToolbar()}<div id="fin-list-box">${finListHtml(es)}</div>`;
+    } else if (tab === 'plan') {
+      body = finPlanner();
     } else if (tab === 'cards') {
       const cs = es.filter((e) => e.it.kind === 'card'), tot = cs.reduce((n, e) => n + e.amount, 0), oth = cs.reduce((n, e) => n + e.others.total, 0), got = cs.reduce((n, e) => n + e.others.got, 0);
       body = `<div class="fin-sum" role="list">${finCard('hero', 'Faturas do mês', money(tot), plural(cs.length, 'cartão', 'cartões'))}${finCard('', 'Minha parte', money(tot - oth), 'sem contas de outras pessoas')}${finCard('', 'De outras pessoas', money(oth), `já recebi ${money(got)}`)}</div>
@@ -4043,8 +4068,40 @@
       <div class="section-title"><span>Vale alimentação e refeição</span><button type="button" class="btn sm" data-action="fin-new" data-value="meal">${icon('plus', 16)}Adicionar</button></div>
       ${meals.length ? `<div class="fin-tiles">${meals.map(finMealTile).join('')}</div>` : '<div class="card empty sm"><p>Cadastre seu VR ou VA para controlar o saldo da alimentação, separado das suas contas e do que você recebe.</p></div>'}`;
     }
-    return `<div class="page-head"><div><h1>Finanças</h1><p class="sub">Contas, cartões, dívidas e o que você tem a receber.</p></div><div class="fin-head-tools">${tab === 'month' || tab === 'cards' ? finMonthNav() : ''}${finEye()}</div></div>
+    return `<div class="page-head"><div><h1>Finanças</h1><p class="sub">Contas, cartões, dívidas e o que você tem a receber.</p></div><div class="fin-head-tools">${tab === 'month' || tab === 'cards' || tab === 'plan' ? finMonthNav() : ''}${finEye()}</div></div>
       ${finTabs()}${body}`;
+  }
+  // Planejamento: tabela mês a mês com entradas, contas, cartões, dívidas e saldo
+  function finPlanner() {
+    const months = Array.from({ length: 12 }, (_, i) => addMonths(S.finMonth, i));
+    const cols = months.map((m) => { const es = finEntries(m).filter((e) => !e.overdue); return { m, es, T: finTotals(es) }; });
+    const items = [], seen = new Set();
+    cols.forEach((c) => c.es.forEach((e) => { if (!seen.has(e.it.id)) { seen.add(e.it.id); items.push(e.it); } }));
+    const val = (c, id) => c.es.filter((e) => e.it.id === id).reduce((n, e) => n + e.amount + (e.carry || 0), 0);
+    const cell = (v, cls = '') => `<td class="${cls}${v ? '' : ' zero'}">${v ? money(v) : '—'}</td>`;
+    const group = (kinds, title) => {
+      const list = items.filter((it) => kinds.includes(it.kind)).sort((a, b) => (a.due_day || 0) - (b.due_day || 0));
+      if (!list.length) return '';
+      return `<tr class="pl-group"><th scope="rowgroup" colspan="${cols.length + 1}">${title}</th></tr>${list.map((it) => `<tr><th scope="row"><span class="fin-ico" style="--c:${FIN[it.kind].col}">${icon(FIN[it.kind].ico, 13)}</span>${esc(it.name)}</th>${cols.map((c) => cell(val(c, it.id))).join('')}</tr>`).join('')}`;
+    };
+    let acc = S.finItems.filter((i) => i.kind === 'account').reduce((n, i) => n + (Number(i.amount) || 0), 0);
+    const accRow = cols.map((c) => { acc += c.T.inn - c.T.out; return acc; });
+    return `<div class="pl-head"><button type="button" class="btn sm" data-action="fin-tab" data-value="month">${icon('chevL', 15)}Voltar ao mês</button><p class="sub">12 meses a partir de ${esc(monthLabel(S.finMonth))}. Toque em um mês para abri-lo.</p></div>
+      <div class="pl-wrap" tabindex="0" role="region" aria-label="Planejamento mês a mês"><table class="pl">
+        <thead><tr><th scope="col">Item</th>${cols.map((c) => `<th scope="col"><button type="button" class="pl-m" data-action="fin-open-plan" data-month="${c.m}">${esc(monthLabel(c.m, true))}</button></th>`).join('')}</tr></thead>
+        <tbody>
+          ${group(['receivable'], 'Entradas')}
+          ${group(['bill'], 'Contas')}
+          ${group(['card'], 'Cartões')}
+          ${group(['debt'], 'Dívidas')}
+        </tbody>
+        <tfoot>
+          <tr><th scope="row">Entradas</th>${cols.map((c) => cell(c.T.inn, 'in')).join('')}</tr>
+          <tr><th scope="row">Saídas</th>${cols.map((c) => cell(c.T.out)).join('')}</tr>
+          <tr class="pl-res"><th scope="row">Resultado do mês</th>${cols.map((c) => { const v = c.T.inn - c.T.out; return `<td class="${v < 0 ? 'neg' : 'pos'}">${money(v)}</td>`; }).join('')}</tr>
+          <tr class="pl-acc"><th scope="row">Saldo previsto</th>${accRow.map((v) => `<td class="${v < 0 ? 'neg' : ''}">${money(v)}</td>`).join('')}</tr>
+        </tfoot>
+      </table></div>`;
   }
 
   /* ---------- detalhe de cartão / a receber (rota #/financas/item/:id) ---------- */
