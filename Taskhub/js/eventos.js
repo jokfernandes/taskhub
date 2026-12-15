@@ -378,7 +378,11 @@ document.addEventListener('click', (e) => {
     case 'late-fold': { const k = el.dataset.value; if (lateOpen.has(k)) lateOpen.delete(k); else lateOpen.add(k); const box = document.getElementById('fin-list-box'); if (box) { box.innerHTML = finListHtml(finMonthList(S.finMonth)); const b = box.querySelector(`[data-action="late-fold"][data-value="${k}"]`); if (b) b.focus({ preventScroll: true }); } break; }
     case 'board-tab': S.boardTab = el.dataset.value; renderTasksArea(); break;
     case 'new-task-sheet': newTaskSheet(); break;
-    case 'open-task': openDrawer(id); break;
+    case 'open-task': islandOpen = false; openDrawer(id); break;
+    case 'island-open': islandToggle(true); break;
+    case 'island-close': islandToggle(false); break;
+    case 'island-go': islandOpen = false; location.hash = '#/pomodoro'; break;
+    case 'island-done': islandDone(id, el); break;
     case 'tab-sheet': reorderMode = false; sheet(el.dataset.value); break;
     case 'task-menu': taskSheet(id); break;
     case 'move-to': if (getTask(id)) moveTask(id, el.dataset.value, null); break;

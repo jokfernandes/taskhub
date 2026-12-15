@@ -150,3 +150,60 @@ function introOnce() {
   setTimeout(() => el.classList.add('out'), 1250);
   setTimeout(() => el.remove(), 1700);
 }
+
+/* ---------- ilha do tempo: cronômetro ou Pomodoro sempre à vista ---------- */
+let islandOpen = false;
+function islandState() {
+  if (S.route.view === 'pomodoro' || pomoFull) return null;
+  const run = realTasks().find((t) => t.timer_started_at);
+  if (PM.running || (PM.remaining < pomoTotal() && PM.remaining > 0 && !run)) {
+    const t = PM.taskId && getTask(PM.taskId);
+    const label = { focus: 'foco', short: 'pausa curta', long: 'pausa longa' }[PM.mode];
+    return { kind: 'pomo', t, on: PM.running, time: fmtDur(pomoLeft()), pct: 100 - (pomoLeft() / pomoTotal()) * 100, title: t ? t.title : 'Pomodoro', sub: `Pomodoro · ${label}` };
+  }
+  if (run) { const p = getProject(run.project_id); return { kind: 'timer', t: run, on: true, time: fmtDur(elapsed(run)), pct: ((elapsed(run) % 3600) / 3600) * 100, title: run.title, sub: `Cronômetro${p ? ' · ' + p.name : ''}` }; }
+  return null;
+}
+function islandHTML() {
+  const s = islandState();
+  if (!s) { islandOpen = false; return ''; }
+  const play = s.kind === 'pomo' ? 'data-action="pomo-toggle"' : `data-action="toggle-timer" data-id="${s.t.id}"`;
+  return `<div class="island ${islandOpen ? 'open' : ''} ${s.on ? '' : 'paused'}" id="island">
+    <button type="button" class="isl-pill" data-action="island-open" aria-expanded="${islandOpen}" aria-label="${esc(s.sub)}: ${s.time}. Abrir controles">${sym('spin')}<b data-isl-time>${s.time}</b><span class="isl-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
+    <div class="isl-card" role="group" aria-label="Controles do tempo">
+      <div class="isl-top">${sym('spin')}<div><strong>${esc(s.title)}</strong><small>${esc(s.sub)}</small></div><button type="button" class="isl-x" data-action="island-close" aria-label="Fechar">${icon('x', 16)}</button></div>
+      <div class="isl-time" data-isl-time>${s.time}</div>
+      <div class="isl-bar"><i data-isl-bar style="width:${s.pct.toFixed(1)}%"></i></div>
+      <div class="isl-acts"><button type="button" class="isl-play" ${play} aria-label="${s.on ? 'Pausar' : 'Continuar'}">${icon(s.on ? 'pause' : 'play', 16)}</button>
+        ${s.t && s.t.status !== 'done' ? `<button type="button" class="isl-done" data-action="island-done" data-id="${s.t.id}"><span class="tx">Concluir tarefa</span><span class="ld" aria-hidden="true">${sym()}</span><span class="ok" aria-hidden="true">${icon('check', 18)}</span></button>` : '<span class="isl-gap"></span>'}
+        <button type="button" class="isl-open" ${s.kind === 'pomo' ? 'data-action="island-go"' : `data-action="open-task" data-id="${s.t.id}"`}>Abrir</button></div>
+    </div></div>`;
+}
+function islandTick() {
+  const el = document.getElementById('island');
+  if (!el) return;
+  const s = islandState();
+  if (!s) { el.remove(); return; }
+  el.querySelectorAll('[data-isl-time]').forEach((b) => { b.textContent = s.time; });
+  const bar = el.querySelector('[data-isl-bar]');
+  if (bar) bar.style.width = s.pct.toFixed(1) + '%';
+}
+function islandToggle(open) {
+  islandOpen = open;
+  const el = document.getElementById('island');
+  if (!el) return;
+  el.classList.toggle('open', open);
+  el.querySelector('.isl-pill').setAttribute('aria-expanded', open);
+  const f = open ? el.querySelector('.isl-play') : el.querySelector('.isl-pill');
+  if (f) setTimeout(() => f.focus({ preventScroll: true }), open ? 200 : 0);
+}
+// Concluir pela ilha: o botão encolhe, as pílulas giram, vira check em limão e a tarefa é concluída
+function islandDone(id, btn) {
+  const t = getTask(id);
+  if (!t) return;
+  const finish = () => { if (t.timer_started_at) stopTimer(t); if (PM.taskId === id && PM.running) pomoPause(); islandOpen = false; toggleTask(id, null); };
+  if (motionOff() || !btn) { finish(); return; }
+  btn.classList.add('loading');
+  setTimeout(() => btn.classList.replace('loading', 'done'), 650);
+  setTimeout(finish, 1300);
+}

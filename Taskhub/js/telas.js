@@ -520,7 +520,7 @@ function render() {
   const F = flipCapture();
   blurIn(app); app.innerHTML = `<div class="shell"><button type="button" class="skip-link" data-action="skip-main">Pular para o conteúdo</button>${sidebar()}<main class="main${S.route.view === 'refs' ? ' canvas' : ''}" id="main" tabindex="-1">
       <header class="topbar">${sym('logo-img')}<span class="tb-title">${esc(title)}</span><button type="button" class="icon-btn tb-search" data-action="search" aria-label="Buscar em tarefas e finanças">${icon('search', 19)}</button></header>
-      <div class="view">${view}</div></main>${tabbar()}${fabBtn()}</div>`;
+      <div class="view">${view}</div></main>${tabbar()}${fabBtn()}${islandHTML()}</div>`;
 
   updFab();
   fitHeat();

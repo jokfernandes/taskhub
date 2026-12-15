@@ -346,5 +346,6 @@ function tick() {
   });
   if (PM.running && Date.now() >= PM.endsAt) { pomoComplete(); return; }
   if (PM.running) { updatePomoLive(); setDocTitle(baseTitle); }
+  islandTick();
 }
 setInterval(tick, 1000);
