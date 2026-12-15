@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'v49'; // mesmo número do CACHE no sw.js
+  const VERSION = 'v53'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -680,11 +680,15 @@
   function patchWater(action) {
     const el = document.querySelector('section.card.water');
     if (!el || S.waterEdit) { render(); return; }
-    const oldLvl = el.querySelector('.w-level'), from = oldLvl ? oldLvl.style.transform : '';
+    const oldLvl = el.querySelector('.w-level'), from = oldLvl ? oldLvl.style.transform : '', wasFull = el.classList.contains('full');
     el.outerHTML = waterCard();
     const lvl = document.querySelector('section.card.water .w-level');
     if (lvl && from) { const to = lvl.style.transform; lvl.style.transform = from; void lvl.getBoundingClientRect(); lvl.style.transform = to; }
-    if (action === 'water-add') { const o = document.querySelector('section.card.water .w-orb'); if (o) o.classList.add('pop'); }
+    if (action === 'water-add') {
+      const c = document.querySelector('section.card.water'), o = c && c.querySelector('.w-orb');
+      if (o) o.classList.add('pop');
+      if (c && !wasFull && c.classList.contains('full')) { c.classList.add('hit'); spinLogo(); }
+    }
     const b = document.querySelector(`section.card.water [data-action="${action}"]`);
     if (b) b.focus({ preventScroll: true });
   }
@@ -983,7 +987,7 @@
   }
   function taskCard(t) {
     const due = dueInfo(t);
-    return `<div class="card-t ${t.status === 'done' ? 'done' : ''}" ${dragAttr()} data-card="${t.id}" data-action="open-task" data-id="${t.id}">
+    return `<div class="card-t ${t.status === 'done' ? 'done' : ''} ${JUST.card === t.id ? 'moved' : ''}" ${dragAttr()} data-card="${t.id}" data-action="open-task" data-id="${t.id}">
       ${t.labels.length ? `<div class="row0">${t.labels.map((l) => `<span class="label">${esc(l)}</span>`).join('')}</div>` : ''}
       <div class="row1"><i class="pdot p${t.priority}" title="Prioridade ${t.priority} de 5" aria-hidden="true"></i><button type="button" class="name" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></div>
       ${clStats(t).total ? `<div class="cl-progress"><i style="width:${Math.round((clStats(t).done / clStats(t).total) * 100)}%"></i></div>` : ''}
@@ -1091,7 +1095,7 @@
         const lvl = n === 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : n <= 4 ? 3 : 4;
         const label = `${plural(n, 'tarefa concluída', 'tarefas concluídas')} em ${day.getDate()} de ${MONTHS[day.getMonth()]}`;
         const stop = S.heatDay ? S.heatDay === ymd(day) : day.getTime() === today.getTime();
-        cells += `<i class="cell ${day.getTime() === today.getTime() ? 'today' : ''} ${S.heatDay === ymd(day) ? 'sel' : ''}" role="button" tabindex="${stop ? 0 : -1}" aria-label="${label}" aria-pressed="${S.heatDay === ymd(day)}" data-l="${lvl}" data-tip="${label}" data-action="heat-day" data-value="${ymd(day)}"></i>`;
+        cells += `<i style="--c:${w}" class="cell ${day.getTime() === today.getTime() ? 'today' : ''} ${S.heatDay === ymd(day) ? 'sel' : ''}" role="button" tabindex="${stop ? 0 : -1}" aria-label="${label}" aria-pressed="${S.heatDay === ymd(day)}" data-l="${lvl}" data-tip="${label}" data-action="heat-day" data-value="${ymd(day)}"></i>`;
       }
     }
     if (months[1] && months[0]) months[0] = '';
@@ -1211,6 +1215,7 @@
     if (PM.running) PM.endsAt = Date.now() + PM.remaining * 1000;
     savePomo();
     beep();
+    flashAura();
     const msg = was === 'focus' ? `Foco concluído. Hora da ${MODE_LABEL[PM.mode].toLowerCase()}.` : 'Pausa concluída. Vamos focar?';
     toast(msg);
     notify(msg);
@@ -1376,13 +1381,95 @@
       const dt = MARK.t ? Math.min(0.1, (now - MARK.t) / 1000) : 0; MARK.t = now;
       const target = PM.running ? 9 : 1.6; // graus por segundo
       MARK.v += (target - MARK.v) * Math.min(1, dt * 1.6);
-      MARK.a = (MARK.a + MARK.v * dt) % 360;
+      const minute = Math.floor(Date.now() / 60000);
+      if (PM.running && MARK.min !== undefined && minute !== MARK.min) MARK.kick = (MARK.kick || 0) + 6; // tique de ponteiro
+      MARK.min = minute;
+      let kick = 0;
+      if (MARK.kick > 0) { kick = Math.min(MARK.kick, Math.max(0.15, MARK.kick * dt * 14)); MARK.kick -= kick; }
+      MARK.a = (MARK.a + MARK.v * dt + kick) % 360;
       el.style.transform = `rotate(${MARK.a.toFixed(2)}deg)`;
       MARK.raf = requestAnimationFrame(step);
     };
     MARK.raf = requestAnimationFrame(step);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) markStart(); });
+
+  /* ---------- movimento (v50 a v53) ---------- */
+  const JUST = { card: null, ref: null, edge: null };
+  const justSet = (k, id) => { JUST[k] = id; setTimeout(() => { if (JUST[k] === id) JUST[k] = null; }, 700); };
+  // Pílula do item ativo da barra lateral: desliza da posição antiga para a nova
+  let pillY = null;
+  function navPill() {
+    const nav = document.querySelector('.sidebar nav');
+    if (!nav) return;
+    const act = nav.querySelector('.nav-item.active');
+    const pill = document.createElement('i');
+    pill.className = 'nav-pill'; pill.setAttribute('aria-hidden', 'true');
+    nav.prepend(pill);
+    if (!act) { pillY = null; pill.style.opacity = '0'; return; }
+    const nr = nav.getBoundingClientRect(), ar = act.getBoundingClientRect();
+    const y = ar.top - nr.top + nav.scrollTop;
+    pill.style.left = (ar.left - nr.left) + 'px'; pill.style.width = ar.width + 'px'; pill.style.height = ar.height + 'px';
+    if (pillY !== null && Math.abs(pillY - y) > 1 && !motionOff()) {
+      pill.style.transition = 'none'; pill.style.transform = `translateY(${pillY}px)`;
+      void pill.offsetWidth; pill.style.transition = '';
+    }
+    pill.style.transform = `translateY(${y}px)`;
+    pillY = y;
+    nav.classList.add('has-pill');
+  }
+  // Números grandes contam do valor anterior até o novo
+  const COUNT = new Map();
+  let countHash = null;
+  function countUp() {
+    const hash = location.hash || '#/', entered = hash !== countHash;
+    countHash = hash;
+    document.querySelectorAll('.view .stat b, .view .fin-card b, .view .fg-pct, .view .proj-ring b, .view .w-num b').forEach((el, i) => {
+      if (el.children.length) return;
+      const txt = el.textContent.trim(), m = txt.match(/^([-−]?)(R\$\s?)?([\d.]+(?:,\d+)?)(%?)$/);
+      if (!m) return;
+      const val = (m[1] ? -1 : 1) * Number(m[3].replace(/\./g, '').replace(',', '.'));
+      const key = `${hash}|${el.className}|${i}`, prev = COUNT.has(key) ? COUNT.get(key) : entered ? 0 : val;
+      COUNT.set(key, val);
+      if (prev === val || motionOff() || !isFinite(val)) return;
+      const fmt = (v) => (m[2] ? BRL.format(v) : `${Math.round(v)}${m[4]}`);
+      const t0 = performance.now(), dur = 600;
+      const step = (now) => {
+        if (!el.isConnected) return;
+        const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+        el.textContent = k < 1 ? fmt(prev + (val - prev) * e) : txt;
+        if (k < 1) requestAnimationFrame(step);
+      };
+      el.textContent = fmt(prev);
+      requestAnimationFrame(step);
+    });
+  }
+  // Logo dá uma volta completa (última tarefa do dia, meta batida)
+  function spinLogo() {
+    if (motionOff()) return;
+    document.querySelectorAll('.logo-img').forEach((el) => { el.classList.remove('spin'); void el.offsetWidth; el.classList.add('spin'); });
+  }
+  // Fim de um bloco do Pomodoro: o fundo inteiro vira mancha por 3 s
+  function flashAura() {
+    if (motionOff()) return;
+    const f = document.createElement('div');
+    f.className = 'aura-flash'; f.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(f);
+    setTimeout(() => f.remove(), 3200);
+  }
+  // Halos do fundo acompanham o mouse de leve no computador
+  if (window.matchMedia && matchMedia('(pointer: fine)').matches) {
+    let mx = 0, my = 0, raf = 0;
+    window.addEventListener('pointermove', (e) => {
+      mx = e.clientX / window.innerWidth - 0.5; my = e.clientY / window.innerHeight - 0.5;
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const a = document.querySelector('.bg-aura');
+        if (a) a.style.transform = motionOff() ? '' : `translate3d(${(mx * 5).toFixed(2)}vw, ${(my * 5).toFixed(2)}vh, 0)`;
+      });
+    }, { passive: true });
+  }
   const ACCENT2 = [['limao', 'Limão', '#c6ff3d'], ['magenta', 'Magenta', '#ff4fd8'], ['azul', 'Azul', '#4d7cff'], ['laranja', 'Laranja', '#ff8a3d']];
   const setPref = (k, v) => { try { v ? localStorage.setItem('taskhub:' + k, v) : localStorage.removeItem('taskhub:' + k); } catch (e) {} if (v) document.documentElement.dataset[k] = v; else delete document.documentElement.dataset[k]; };
 
@@ -1945,6 +2032,8 @@
     updFab();
     fitHeat();
     markStart();
+    navPill();
+    countUp();
     if (S.route.view === 'refs') mbAfterRender();
     if (keep) {
       const el = document.getElementById(keep.id);
@@ -2365,7 +2454,7 @@
     render();
     if (drawerId && (!id || drawerId === id)) refreshDrawer();
   }
-  const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const reduceMotion = () => motionOff();
   let lastDoneUndo = null;
   // Conclui/reabre. Ao concluir numa lista, a linha desliza para fora antes de ir para "Concluídas".
   function toggleTask(id, row) {
@@ -2374,6 +2463,8 @@
     const go = () => {
       const finishing = t.status !== 'done';
       const prev = { status: t.status, completed_at: t.completed_at };
+      const today = ymd(new Date()), forToday = (x) => x.status === 'doing' || (x.due_date && x.due_date <= today);
+      const wasToday = finishing && forToday(t);
       if (finishing) {
         S.justDone = t.id; setTimeout(() => { S.justDone = null; }, 800);
         try { if (navigator.vibrate && !reduceMotion()) navigator.vibrate(12); } catch (err) {}
@@ -2381,6 +2472,7 @@
       setStatus(t, finishing ? 'done' : 'todo');
       afterTaskChange(id);
       if (!finishing) return;
+      if (wasToday && !activeTasks().some((x) => x.status !== 'done' && !x.recurrence && forToday(x))) setTimeout(spinLogo, 60);
       // Concluir sem querer (toque ou swipe) tem volta rápida pelo aviso.
       const act = S.activity[0] && S.activity[0].task_id === t.id && S.activity[0].type === 'done' ? S.activity[0] : null;
       if (lastDoneUndo) lastDoneUndo.finish(false);
@@ -2399,7 +2491,7 @@
       row.style.height = row.offsetHeight + 'px';
       void row.offsetHeight;
       row.classList.add('leaving');
-      setTimeout(go, 240);
+      setTimeout(go, 460);
     } else go();
   }
 
@@ -3208,6 +3300,7 @@
     const prevSort = S.sort, prev = { status: t.status, position: t.position, completed_at: t.completed_at };
     const toManual = col.classList.contains('list') && prevSort !== 'manual';
     if (toManual) saveSort('manual');
+    justSet('card', id);
     moveTask(id, col.dataset.col, before && before.dataset.card !== id ? before.dataset.card : null);
     if (toManual) undoable('Ordem mudada para manual', () => {
       saveSort(prevSort);
@@ -3941,7 +4034,7 @@
   function finGauge(pct, sub) {
     const p = Math.max(0, Math.min(100, pct)), a = Math.PI * (1 - p / 100), x = 100 + 80 * Math.cos(a), y = 100 - 80 * Math.sin(a);
     return `<div class="fin-gauge" role="img" aria-label="${p}% das contas do mês pagas"><svg viewBox="0 0 200 112" aria-hidden="true"><defs><linearGradient id="fg-grad" gradientUnits="userSpaceOnUse" x1="20" y1="0" x2="180" y2="0"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent2)"/></linearGradient></defs>
-      <path d="M20 100A80 80 0 0 1 180 100" class="fg-track"/>${p > 0 ? `<path d="M20 100A80 80 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)}" class="fg-fill"/>` : ''}</svg>
+      <path d="M20 100A80 80 0 0 1 180 100" class="fg-track"/>${p > 0 ? `<path d="M20 100A80 80 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)}" class="fg-fill" pathLength="100"/>` : ''}</svg>
       <b class="fg-pct">${p}%</b></div><p class="fg-sub">${sub}</p>`;
   }
   function finTabs() {
@@ -4596,6 +4689,7 @@
     const row = { id: uid(), parent_id: parent || null, kind, title: '', url: '', note: '', thumb: '', position: Date.now(), x: null, y: null, w: null, created_at: nowISO(), updated_at: nowISO(), ...fields };
     S.refs.push(row);
     persist('ref_nodes', row);
+    justSet('ref', row.id);
     return row;
   }
   function refPreview(n) {
@@ -4706,7 +4800,7 @@
     else if (s === 'box') inner = `<span class="mb-box-ico">${icon(REF_KINDS[n.kind].ic, 20)}</span><span class="mb-cap"><b>${nm}</b><small>${REF_KINDS[n.kind].label} · ${plural(refKids(n.id).length, 'item', 'itens')}</small></span>`;
     else inner = `<span class="mb-th">${refThumbHTML(n)}</span><span class="mb-cap"><b>${nm}</b><small>${esc(hostOf(n.url))}</small></span>`;
     const on = mb.sel && mb.sel.t === 'i' && mb.sel.id === n.id;
-    return `<div class="mb-item ${s}${s === 'text' && n.title === 'h' ? ' h' : ''}${on ? ' sel' : ''}" data-id="${n.id}" style="left:${Math.round(n.x)}px;top:${Math.round(n.y)}px;width:${itemW(n)}px" tabindex="0" role="group" aria-label="${SHAPE_LABEL[s]}: ${nm}">${inner}${nt ? `<span class="mb-chip" title="${plural(nt, 'tarefa ligada', 'tarefas ligadas')}">${icon('check', 11)}${nt}</span>` : ''}<span class="mb-rs" aria-hidden="true"></span></div>`;
+    return `<div class="mb-item ${s}${JUST.ref === n.id ? ' new' : ''}${s === 'text' && n.title === 'h' ? ' h' : ''}${on ? ' sel' : ''}" data-id="${n.id}" style="left:${Math.round(n.x)}px;top:${Math.round(n.y)}px;width:${itemW(n)}px" tabindex="0" role="group" aria-label="${SHAPE_LABEL[s]}: ${nm}">${inner}${nt ? `<span class="mb-chip" title="${plural(nt, 'tarefa ligada', 'tarefas ligadas')}">${icon('check', 11)}${nt}</span>` : ''}<span class="mb-rs" aria-hidden="true"></span></div>`;
   }
   function refsView() {
     const cur = refCurrent(), path = cur ? refPath(cur) : [], bid = cur ? cur.id : null;
@@ -4758,7 +4852,7 @@
       const a = rect(ed.a), b = rect(ed.b);
       if (!a || !b) return '';
       const c = mbCurve(a, b), on = mb.sel && mb.sel.t === 'e' && mb.sel.id === ed.id;
-      return `<g class="mb-edge${on ? ' on' : ''}" data-eid="${ed.id}"><path class="mb-edge-line" d="${c.d}"/><path class="mb-edge-hit" d="${c.d}"/><circle cx="${c.x1}" cy="${c.y1}" r="4"/><circle cx="${c.x2}" cy="${c.y2}" r="4"/></g>`;
+      return `<g class="mb-edge${on ? ' on' : ''}${JUST.edge === ed.id ? ' new' : ''}" data-eid="${ed.id}"><path class="mb-edge-line" d="${c.d}"${JUST.edge === ed.id ? ' pathLength="1"' : ''}/><path class="mb-edge-hit" d="${c.d}"/><circle cx="${c.x1}" cy="${c.y1}" r="4"/><circle cx="${c.x2}" cy="${c.y2}" r="4"/></g>`;
     }).join('');
   }
   const mbEdgesSoon = () => { if (!mb.raf) mb.raf = requestAnimationFrame(() => { mb.raf = 0; mbDrawEdges(); }); };
@@ -4865,6 +4959,7 @@
     const ex = S.refEdges.find((x) => (x.a === from && x.b === id) || (x.a === id && x.b === from));
     if (ex) { mbEdgeDel(ex.id); toast('Linha removida'); return; }
     const row = { id: uid(), a: from, b: id, created_at: nowISO() };
+    justSet('edge', row.id);
     S.refEdges.push(row);
     persist('ref_edges', row);
     mbDrawEdges(); mbSelect({ t: 'e', id: row.id });
@@ -5194,11 +5289,14 @@
       S.filtersOpen = false;
     }
     if (pomoFull) { pomoFull = false; try { if (document.fullscreenElement) document.exitFullscreen(); } catch (err) {} }
-    closeOverlay();
-    render();
-    const vw = document.querySelector('.view');
-    if (vw) vw.classList.add('enter');
-    window.scrollTo(0, 0);
+    const swap = () => {
+      closeOverlay();
+      render();
+      const vw = document.querySelector('.view');
+      if (vw) vw.classList.add('enter');
+      window.scrollTo(0, 0);
+    };
+    if (document.startViewTransition && !motionOff() && !overlay.firstElementChild) { try { document.startViewTransition(swap); } catch (err) { swap(); } } else swap();
     openPending();
   });
   window.addEventListener('online', async () => {

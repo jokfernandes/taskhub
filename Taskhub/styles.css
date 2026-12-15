@@ -1745,3 +1745,95 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 .pl .pl-res td.pos { color: var(--accent-text); }
 .pl td.neg { color: var(--danger); }
 .pl .pl-acc th, .pl .pl-acc td { font: 400 16px/1.2 var(--font-display); border-bottom: 0; }
+
+/* ---------- v50: tokens de movimento, navegação, troca de tela, diálogos e avisos ---------- */
+:root { --t-tap: 120ms; --t-fast: 180ms; --t-base: 260ms; --t-slow: 600ms; --ease-out: cubic-bezier(.2, .8, .2, 1); --ease-in: cubic-bezier(.4, 0, 1, 1); --ease-spring: cubic-bezier(.34, 1.4, .64, 1); --ease: var(--ease-out); }
+.btn, .icon-btn, .round-btn, .prop, .mb-tool, .tab, .nav-item, .chip, .fin-chip, .qd-btn { transition: background-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out), transform var(--t-tap) var(--ease-out); }
+.btn:active, .icon-btn:active, .round-btn:active, .prop:active, .mb-tool:active, .tab:active { transform: scale(.96); }
+/* pílula que desliza na barra lateral */
+.sidebar nav { position: relative; }
+.nav-pill { position: absolute; top: 0; z-index: 0; border-radius: 999px; background: var(--accent); pointer-events: none; transition: transform var(--t-base) var(--ease-out), width var(--t-base) var(--ease-out); }
+.sidebar nav.has-pill .nav-item.active { background: transparent; }
+.sidebar nav .nav-item, .sidebar nav .nav-row, .sidebar nav .proj-sec > * { position: relative; z-index: 1; }
+/* barra inferior: o ativo cresce e o texto aparece em seguida */
+@media (max-width: 860px) {
+  .tab.on svg { animation: tabpop var(--t-fast) var(--ease-spring); }
+  .tab.on span { animation: tabtext var(--t-base) var(--ease-out) .06s backwards; }
+}
+@keyframes tabpop { from { transform: scale(.82); } }
+@keyframes tabtext { from { opacity: 0; transform: translateX(-4px); } }
+/* troca de tela com View Transitions: a barra lateral fica parada, o conteúdo sobe 8 px */
+.sidebar { view-transition-name: sidebar; }
+.tabbar { view-transition-name: tabbar; }
+::view-transition-group(sidebar), ::view-transition-group(tabbar), ::view-transition-new(sidebar), ::view-transition-new(tabbar) { animation: none; }
+::view-transition-old(sidebar), ::view-transition-old(tabbar) { display: none; }
+::view-transition-old(root) { animation: vt-out 140ms var(--ease-in) both; }
+::view-transition-new(root) { animation: vt-in var(--t-base) var(--ease-out) both; }
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; transform: translateY(8px); } }
+/* diálogos, busca, menus e avisos */
+.dialog { animation: dlg-in var(--t-fast) var(--ease-out); }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+.overlay.center { animation: fade var(--t-fast) var(--ease-out); }
+#toasts .toast { animation: toast-in var(--t-fast) var(--ease-out); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+.bg-aura { transition: transform 1.4s var(--ease-out); }
+
+/* ---------- v51: concluir tarefa, números e gráficos crescendo ---------- */
+.t-title { position: relative; }
+.task .check { position: relative; }
+.task.leaving { transition-delay: .2s; }
+.task.leaving .check { background: var(--accent2); border-color: var(--accent2); color: var(--accent2-ink); animation: checkpop .34s var(--ease-spring); }
+.task.leaving .check::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; border: 2px dotted var(--accent2); animation: burst .42s var(--ease-out) forwards; pointer-events: none; }
+.task.leaving .t-link { position: relative; width: fit-content; max-width: 100%; }
+.task.leaving .t-link::after { content: ""; position: absolute; left: 0; right: 0; top: 52%; height: 1.5px; background: currentColor; transform-origin: left; animation: strike .22s var(--ease-out) .1s backwards; }
+@keyframes burst { from { transform: scale(.6); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
+@keyframes strike { from { transform: scaleX(0); } }
+.view.enter .fg-fill { stroke-dasharray: 100; animation: arc-draw var(--t-slow) var(--ease-out) backwards; }
+@keyframes arc-draw { from { stroke-dashoffset: 100; } }
+.view.enter .pr-fg { animation: ring-draw var(--t-slow) var(--ease-out) backwards; }
+@keyframes ring-draw { from { stroke-dasharray: 0 100; } }
+.view.enter :is(.fin-bar i, .fy-bar i, .progress i, .cl-progress i, .fin-prog i, .tp-bar i, .time-list i) { animation: grow-x var(--t-slow) var(--ease-out) backwards; transform-origin: left center; }
+@keyframes grow-x { from { transform: scaleX(0); } }
+.view.enter .rv-day i { animation: grow-y var(--t-slow) var(--ease-out) backwards; transform-origin: bottom; }
+.view.enter .rv-day:nth-child(2) i { animation-delay: 30ms; } .view.enter .rv-day:nth-child(3) i { animation-delay: 60ms; } .view.enter .rv-day:nth-child(4) i { animation-delay: 90ms; } .view.enter .rv-day:nth-child(5) i { animation-delay: 120ms; } .view.enter .rv-day:nth-child(6) i { animation-delay: 150ms; } .view.enter .rv-day:nth-child(7) i { animation-delay: 180ms; }
+.view.enter .fin-svg rect { animation: grow-y var(--t-slow) var(--ease-out) backwards; transform-box: fill-box; transform-origin: bottom; }
+@keyframes grow-y { from { transform: scaleY(0); } }
+
+/* ---------- v52: água, Pomodoro, meta batida e conclusão do dia ---------- */
+.w-level { transition: transform .9s var(--ease-spring); }
+.w-orb.pop::before { content: ""; position: absolute; left: 50%; top: 0; z-index: 2; width: 12px; height: 16px; margin-left: -6px; border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%; background: var(--blob1); pointer-events: none; animation: drop .42s var(--ease-in) forwards; }
+@keyframes drop { 0% { transform: translateY(-30px) scale(.8); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(44px) scale(.5); opacity: 0; } }
+.w-orb.pop::after { animation-delay: .34s; animation-fill-mode: backwards; }
+.water.hit .w-orb { animation: goal-glow 1.2s var(--ease-out); }
+@keyframes goal-glow { 30% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent2) 35%, transparent), 0 0 40px color-mix(in srgb, var(--accent2) 60%, transparent); } 100% { box-shadow: 0 0 0 26px transparent; } }
+.logo-img.spin { animation: logo-spin .9s var(--ease-spring); }
+@keyframes logo-spin { to { transform: rotate(360deg); } }
+.aura-flash { position: fixed; inset: -10%; z-index: -1; pointer-events: none; background: radial-gradient(60% 60% at 20% 30%, var(--blob1), transparent 70%), radial-gradient(55% 55% at 80% 75%, var(--blob2), transparent 70%), radial-gradient(45% 45% at 60% 20%, var(--blob3), transparent 70%); opacity: 0; animation: aura-flash 3s var(--ease-out) forwards; }
+@keyframes aura-flash { 15% { opacity: .55; } 60% { opacity: .4; transform: scale(1.06); } 100% { opacity: 0; transform: scale(1.12); } }
+
+/* ---------- v53: visão geral, quadro, mapa e referências ---------- */
+.hb.editing:not(.dragging) { animation: wiggle .42s ease-in-out infinite alternate; }
+.hb.editing:nth-child(2n) { animation-delay: -.21s; animation-duration: .38s; }
+@keyframes wiggle { from { transform: rotate(-.35deg); } to { transform: rotate(.35deg); } }
+.card-t.moved { animation: settle-in .42s var(--ease-spring); }
+@keyframes settle-in { from { transform: scale(.94) rotate(-2deg); } }
+.card-t.dragging { transform: rotate(2deg); }
+.view.enter .heat .cell:not(.void) { animation: heat-in .36s var(--ease-out) backwards; animation-delay: calc(var(--c, 0) * 8ms); }
+.view.enter .heat .cell.today { animation: heat-in .36s var(--ease-out) backwards, today-pulse .9s var(--ease-out) forwards; animation-delay: calc(var(--c, 0) * 8ms), calc(var(--c, 0) * 8ms + .4s); }
+@keyframes heat-in { from { opacity: 0; transform: scale(.4); } }
+@keyframes today-pulse { 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
+.mb-item.new { animation: ref-in .42s var(--ease-spring); }
+@keyframes ref-in { from { opacity: 0; transform: scale(.85); } }
+.mb-edge.new .mb-edge-line { stroke-dasharray: 1; animation: edge-draw .4s var(--ease-out) backwards; }
+@keyframes edge-draw { from { stroke-dashoffset: 1; } }
+
+/* movimento desligado ou reduzido: tudo direto ao estado final */
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after { animation: none !important; transition-duration: 0s !important; }
+:root[data-motion="off"]::view-transition-group(*), :root[data-motion="off"]::view-transition-old(*), :root[data-motion="off"]::view-transition-new(*) { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .nav-pill, .w-level, .bg-aura { transition: none !important; }
+  .view.enter *, .task.leaving *, .w-orb::before, .w-orb::after, .hb.editing, .card-t.moved, .mb-item.new, .logo-img.spin, .aura-flash, .dialog, #toasts .toast { animation: none !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+.bg-aura { inset: -6vmax; }
