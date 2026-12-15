@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'v42'; // mesmo número do CACHE no sw.js
+  const VERSION = 'v43'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -1224,7 +1224,7 @@
     return `
       <div class="page-head"><div><h1>Pomodoro</h1><p class="sub">Blocos de foco com pausas curtas. O tempo de foco pode ser somado a uma tarefa.</p></div></div>
       <div class="pomo">
-        <section class="card pomo-main">
+        <section class="card pomo-main"><img class="pomo-mark" src="brand/symbol.png" alt="" aria-hidden="true" style="transform:rotate(${MARK.a.toFixed(1)}deg)">
           <div class="segmented">${['focus', 'short', 'long'].map((m) => `<button type="button" class="${PM.mode === m ? 'on' : ''}" data-action="pomo-mode" data-value="${m}">${MODE_LABEL[m]}</button>`).join('')}</div>
           <div class="ring ${PM.mode === 'focus' ? '' : 'break'}">
             <svg viewBox="0 0 240 240" aria-hidden="true"><circle class="bg" cx="120" cy="120" r="104" fill="none" stroke-width="12"/><circle class="fg" id="pomo-fg" cx="120" cy="120" r="104" fill="none" stroke-width="12" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${(C * (1 - left / total)).toFixed(2)}"/></svg>
@@ -1335,6 +1335,28 @@
     saveAccent(null);
     applyAccent();
   }
+  /* Símbolo do Pomodoro: gira como um relógio, mais rápido com o tempo correndo */
+  const MARK = { a: 0, v: 0, t: 0, raf: 0 };
+  const motionOff = () => document.documentElement.dataset.motion === 'off' || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function markStart() {
+    if (MARK.raf || document.hidden || motionOff() || !document.querySelector('.pomo-mark')) return;
+    MARK.t = 0;
+    const step = (now) => {
+      const el = document.querySelector('.pomo-mark');
+      if (!el || document.hidden || motionOff()) { MARK.raf = 0; return; }
+      const dt = MARK.t ? Math.min(0.1, (now - MARK.t) / 1000) : 0; MARK.t = now;
+      const target = PM.running ? 9 : 1.6; // graus por segundo
+      MARK.v += (target - MARK.v) * Math.min(1, dt * 1.6);
+      MARK.a = (MARK.a + MARK.v * dt) % 360;
+      el.style.transform = `rotate(${MARK.a.toFixed(2)}deg)`;
+      MARK.raf = requestAnimationFrame(step);
+    };
+    MARK.raf = requestAnimationFrame(step);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) markStart(); });
+  const ACCENT2 = [['limao', 'Limão', '#c6ff3d'], ['magenta', 'Magenta', '#ff4fd8'], ['azul', 'Azul', '#4d7cff'], ['laranja', 'Laranja', '#ff8a3d']];
+  const setPref = (k, v) => { try { v ? localStorage.setItem('taskhub:' + k, v) : localStorage.removeItem('taskhub:' + k); } catch (e) {} if (v) document.documentElement.dataset[k] = v; else delete document.documentElement.dataset[k]; };
+
   function appearanceDialog() {
     const theme = document.documentElement.dataset.theme;
     const skinId = document.documentElement.dataset.skin;
@@ -1360,6 +1382,11 @@
         <div class="swatches">${ACCENTS.map(sw).join('')}
           <label class="sw custom ${customOn ? 'on' : ''}" title="Cor personalizada"><input type="color" id="accent-custom" value="${customOn ? cur.custom : '#0a84ff'}" aria-label="Cor personalizada"></label></div>
         <div class="sw-names">Padrão: a cor do tema. A escolha vale só neste aparelho.</div></div>
+      <div class="field"><span class="lbl">Segundo acento</span>
+        <div class="swatches">${ACCENT2.map(([k, n, c]) => `<button type="button" class="sw ${(document.documentElement.dataset.accent2 || 'limao') === k ? 'on' : ''}" style="background:${c}" data-action="set-accent2" data-value="${k}" title="${n}" aria-label="${n}"></button>`).join('')}</div>
+        <div class="sw-names">Aparece em concluídos e nos dias mais produtivos.</div></div>
+      <div class="field"><span class="lbl">Movimento</span>
+        <div class="segmented">${[['on', 'Ligado'], ['off', 'Desligado']].map(([k, l]) => { const on = (document.documentElement.dataset.motion || 'on') === k; return `<button type="button" class="${on ? 'on' : ''}" data-action="set-motion" data-value="${k}" aria-pressed="${on}">${l}</button>`; }).join('')}</div></div>
       <div class="note">${esc(APP_NAME)} ${VERSION}</div>
       <div class="acts"><button type="button" class="btn ghost" data-action="reset-appearance">Restaurar padrão</button><div class="r"><button type="button" class="btn primary" data-action="close-overlay">Pronto</button></div></div>
     </div></div>`;
@@ -1413,7 +1440,7 @@
     const cloud = Store.mode === 'cloud';
     const v = S.route.view;
     return `<aside class="sidebar ${S.sidebarOpen ? 'open' : ''}">
-      <div class="brand-row"><a class="brand" href="#/"><span class="logo">${icon('check', 16)}</span>${esc(APP_NAME)}</a>
+      <div class="brand-row"><a class="brand" href="#/"><img class="logo-img" src="brand/symbol.png" alt="" width="36" height="35">${esc(APP_NAME)}</a>
         <button class="icon-btn" data-action="theme" aria-label="${dark ? 'Tema claro' : 'Tema escuro'}">${icon(dark ? 'sun' : 'moon', 17)}</button></div>
       <nav>
         <button type="button" class="nav-item" data-action="search"><span class="nav-ico">${icon('search')}</span><span class="grow">Buscar</span><kbd class="kbd">${IS_MAC ? '⌘K' : 'Ctrl K'}</kbd></button>
@@ -1883,11 +1910,12 @@
     baseTitle = title === APP_NAME ? APP_NAME : `${title} · ${APP_NAME}`;
     setDocTitle(baseTitle);
     blurIn(app); app.innerHTML = `<div class="shell"><button type="button" class="skip-link" data-action="skip-main">Pular para o conteúdo</button>${sidebar()}<main class="main" id="main" tabindex="-1">
-      <header class="topbar"><span class="logo">${icon('check', 13)}</span><span class="tb-title">${esc(title)}</span><button type="button" class="icon-btn tb-search" data-action="search" aria-label="Buscar em tarefas e finanças">${icon('search', 19)}</button></header>
+      <header class="topbar"><img class="logo-img" src="brand/symbol.png" alt="" width="26" height="25"><span class="tb-title">${esc(title)}</span><button type="button" class="icon-btn tb-search" data-action="search" aria-label="Buscar em tarefas e finanças">${icon('search', 19)}</button></header>
       <div class="view">${view}</div></main>${tabbar()}${fabBtn()}</div>`;
 
     updFab();
     fitHeat();
+    markStart();
     if (S.route.view === 'refs') mbAfterRender();
     if (keep) {
       const el = document.getElementById(keep.id);
@@ -2361,7 +2389,7 @@
       case 'set-theme': setTheme(el.dataset.value); render(); appearanceDialog(); break;
       case 'set-skin': setSkin(el.dataset.value); render(); appearanceDialog(); break;
       case 'set-accent': saveAccent(el.dataset.value === 'default' ? null : { id: el.dataset.value }); applyAccent(); render(); appearanceDialog(); break;
-      case 'reset-appearance': saveAccent(null); setTheme('system'); saveDensity('comfortable'); applyDensity(); render(); appearanceDialog(); break;
+      case 'reset-appearance': setPref('accent2', null); setPref('motion', null); saveAccent(null); setTheme('system'); saveDensity('comfortable'); applyDensity(); render(); appearanceDialog(); break;
       case 'export': {
         exportBackup();
         break;
@@ -2493,6 +2521,8 @@
         case 'water-add': waterSet({ cups: ((waterRow(ymd(new Date())) || {}).cups || 0) + 1 }); patchWater(a); break;
         case 'water-sub': waterSet({ cups: Math.max(0, ((waterRow(ymd(new Date())) || {}).cups || 0) - 1) }); patchWater(a); break;
         case 'set-density': saveDensity(el.dataset.value); applyDensity(); render(); appearanceDialog(); break;
+        case 'set-accent2': setPref('accent2', el.dataset.value === 'limao' ? null : el.dataset.value); appearanceDialog(); break;
+        case 'set-motion': setPref('motion', el.dataset.value === 'off' ? 'off' : null); markStart(); appearanceDialog(); break;
         case 'pick-color': {
           const form = el.closest('form');
           form.elements.color.value = el.dataset.value;
