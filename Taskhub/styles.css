@@ -1638,3 +1638,32 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 :root[data-motion="off"] .timer-box.run::before, :root[data-motion="off"] .dpop { animation: none; }
 @media (prefers-reduced-motion: reduce) { .timer-box.run::before, .dpop { animation: none !important; } }
 @media (max-width: 860px) { .title-input { font-size: 26px; } .prop { height: 40px; } }
+
+/* ---------- v48: revisão, diálogos, busca, vazios e avisos ---------- */
+.rv-top { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr); gap: 12px; }
+.rv-top .stat.hero { min-height: 230px; }
+.rv-top .stat.hero b { font-size: clamp(64px, 8vw, 120px); }
+.rv-week { margin: 0; display: flex; flex-direction: column; }
+.rv-bars { flex: 1; display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; align-items: end; min-height: 120px; }
+.rv-day { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; }
+.rv-day i { width: 100%; max-width: 34px; border-radius: 10px; background: var(--heat2, var(--accent-soft)); }
+.rv-day.best i { background: var(--accent2); }
+.rv-day b { font: 400 15px/1 var(--font-display); min-height: 15px; }
+.rv-day span { font-size: 12px; color: var(--text-3); text-transform: lowercase; }
+.rv-line { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-3); }
+.rv-line b { font-weight: 600; }
+.rv-line .has { color: var(--text); }
+@media (max-width: 860px) { .rv-top { grid-template-columns: 1fr; } .rv-top .stat.hero { min-height: 170px; } }
+/* diálogos e busca no mesmo vidro da barra lateral */
+.dialog { background: var(--glass-solid); border: 1px solid var(--glass-line); border-radius: 32px; box-shadow: inset 0 1px 0 var(--glass-edge), var(--shadow-float); }
+.dialog h2 { font: 400 26px/1.15 var(--font-display); letter-spacing: -0.02em; padding-top: 3px; }
+.dialog.search-dialog { border-radius: 28px; }
+/* estados vazios com o símbolo da marca */
+.empty .big { width: 84px; height: 84px; border-radius: 0; background: url("brand/symbol.png") center / contain no-repeat; color: transparent; }
+.empty .big .ico { display: none; }
+.empty h2 { font: 400 26px/1.2 var(--font-display); }
+/* avisos em pílula de vidro */
+.toast { background: var(--glass); color: var(--text); border: 1px solid var(--glass-line); box-shadow: inset 0 1px 0 var(--glass-edge), var(--shadow-float); -webkit-backdrop-filter: blur(26px) saturate(165%); backdrop-filter: blur(26px) saturate(165%); padding: 12px 20px; }
+.toast-undo { color: var(--accent-text); }
+.toast.error { background: var(--danger); color: #fff; border-color: transparent; }
+@media (prefers-reduced-transparency: reduce) { .toast { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; } }

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'v47'; // mesmo número do CACHE no sw.js
+  const VERSION = 'v48'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -712,16 +712,21 @@
     const block = (title, items, empty) => `<section class="card" style="margin-top:14px"><h2>${title} <small>${items.length}</small></h2>
       ${items.length ? `<div class="list">${items.map((t) => taskRow(t, 'proj')).join('')}</div>` : `<div class="empty sm"><p>${empty}</p></div>`}</section>`;
     return `<div class="page-head"><div><h1>Revisão semanal</h1><p class="sub">${shortDate(ymd(from))} a ${shortDate(ymd(new Date()))}</p></div></div>
-      <div class="stats">
-        <div class="stat hero"><b>${done.length}</b><span>concluídas</span></div>
-        <div class="stat"><b>${stale.length}</b><span>paradas há 7+ dias</span></div>
-        <div class="stat"><b>${waiting.length}</b><span>aguardando ou em aprovação</span></div>
-        <div class="stat"><b>${late.length}</b><span>atrasadas</span></div>
-      </div>
+      ${(() => {
+        const days = Array.from({ length: 7 }, (_, i) => { const d = addDays(from, i), k = ymd(d); return { d, n: done.filter((t) => ymd(new Date(t.completed_at)) === k).length }; });
+        const max = Math.max(1, ...days.map((x) => x.n)), top = Math.max(...days.map((x) => x.n));
+        const zero = (n, one, many) => `<span class="${n ? 'has' : ''}"><b>${n}</b> ${n === 1 ? one : many}</span>`;
+        return `<div class="rv-top">
+          <div class="stat hero"><b>${done.length}</b><span>${done.length === 1 ? 'concluída' : 'concluídas'} na semana</span></div>
+          <section class="card rv-week"><h2>Por dia</h2>
+            <div class="rv-bars" role="img" aria-label="Concluídas por dia: ${days.map((x) => `${x.d.toLocaleDateString('pt-BR', { weekday: 'long' })} ${x.n}`).join(', ')}">${days.map((x) => `<div class="rv-day ${top && x.n === top ? 'best' : ''}"><b>${x.n || ''}</b><i style="height:${Math.max(4, Math.round((x.n / max) * 100))}%"></i><span>${x.d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')}</span></div>`).join('')}</div>
+            <p class="rv-line">${zero(stale.length, 'parada há 7+ dias', 'paradas há 7+ dias')}${zero(waiting.length, 'aguardando', 'aguardando')}${zero(late.length, 'atrasada', 'atrasadas')}</p>
+          </section></div>`;
+      })()}
       ${block('Concluídas', done, 'Nada concluído nos últimos 7 dias.')}
-      ${block('Paradas', stale, 'Nada parado. Bom trabalho.')}
-      ${block('Aguardando e em aprovação', waiting, 'Nenhuma tarefa esperando alguém.')}
-      ${block('Atrasadas', late, 'Nada atrasado.')}
+      ${stale.length ? block('Paradas', stale, '') : ''}
+      ${waiting.length ? block('Aguardando e em aprovação', waiting, '') : ''}
+      ${late.length ? block('Atrasadas', late, '') : ''}
       ${timeReport()}`;
   }
 
