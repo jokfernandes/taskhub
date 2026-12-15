@@ -30,7 +30,7 @@ const projSection = () => `<div class="nav-title"><span>Projetos</span><span cla
 // Atualiza só o que depende da ordem, sem refazer a tela (evita piscar e perder a rolagem do menu)
 function refreshProjectViews() {
   const sec = document.getElementById('proj-sec');
-  if (sec) sec.innerHTML = projSection();
+  if (sec) { sec.innerHTML = projSection(); navPill(); }
   const hp = document.querySelector('.proj-grid.home-proj');
   if (hp) hp.innerHTML = topLive().map(projCard).join('');
   const rp = S.route.view === 'project' ? getProject(S.route.id) : null;

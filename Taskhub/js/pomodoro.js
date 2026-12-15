@@ -263,6 +263,7 @@ let pillY = null, pillKey = null;
 function navPill() {
   const nav = document.querySelector('.sidebar nav');
   if (!nav) return;
+  nav.querySelectorAll(':scope > .nav-pill').forEach((o) => o.remove());
   const act = nav.querySelector('.nav-item.active');
   const pill = document.createElement('i');
   pill.className = 'nav-pill'; pill.setAttribute('aria-hidden', 'true');
