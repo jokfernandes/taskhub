@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'v44'; // mesmo número do CACHE no sw.js
+  const VERSION = 'v45'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -3898,6 +3898,13 @@
       <select class="select" data-fin="sort" aria-label="Ordenar por">${opt([['due', 'Por vencimento'], ['name', 'Por nome'], ['amount', 'Por valor']], F.sort)}</select></div>
     </div>`;
   }
+  // Medidor em arco: quanto do mês já foi pago
+  function finGauge(pct, sub) {
+    const p = Math.max(0, Math.min(100, pct)), a = Math.PI * (1 - p / 100), x = 100 + 80 * Math.cos(a), y = 100 - 80 * Math.sin(a);
+    return `<div class="fin-gauge" role="img" aria-label="${p}% das contas do mês pagas"><svg viewBox="0 0 200 112" aria-hidden="true"><defs><linearGradient id="fg-grad" gradientUnits="userSpaceOnUse" x1="20" y1="0" x2="180" y2="0"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent2)"/></linearGradient></defs>
+      <path d="M20 100A80 80 0 0 1 180 100" class="fg-track"/>${p > 0 ? `<path d="M20 100A80 80 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)}" class="fg-fill"/>` : ''}</svg>
+      <div class="fg-mid"><b>${p}%</b><small>${sub}</small></div></div>`;
+  }
   function finTabs() {
     return `<div class="segmented fin-tabs" role="tablist" aria-label="Seções de finanças">${[['month', 'Mês'], ['cards', 'Cartões'], ['recv', 'A receber'], ['savings', 'Reservas']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${S.finTab === k}" class="${S.finTab === k ? 'on' : ''}" data-action="fin-tab" data-value="${k}">${l}</button>`).join('')}</div>`;
   }
@@ -3993,10 +4000,11 @@
         ${finCard('', 'Guardado', money(saved), savs.length ? plural(savs.length, 'reserva', 'reservas') : 'Nada cadastrado')}
         ${meals.length ? finCard('', 'VR/VA', money(mealTotal), `gasto no mês: ${money(finMealSpent(m))}`) : ''}
         ${finCard('', 'Previsto no fim do mês', fc === null ? '—' : money(fc), fc === null ? 'só do mês atual em diante' : m === curKey ? 'saldo + a receber − a pagar' : `acumulado desde ${monthLabel(curKey).split(' de ')[0]}`)}
-      </div>${finBar(pct, 'Contas pagas no mês')}
-      <div class="grid-2 fin-charts">
-        <section class="card"><h2>Gastos do mês <small>${money(T.out)}</small></h2>${finChartMonth(T)}</section>
-        <section class="card"><h2>Próximos meses <small>gastos</small></h2>${finChartYear()}</section>
+      </div>
+      <div class="fin-gauges">
+        <section class="card fin-gauge-card"><h2>${icon('check', 16)}Pago no mês</h2>${finGauge(pct, `${money(T.paidOut)} de ${money(T.out)}`)}</section>
+        <section class="card"><h2>${icon('wallet', 16)}Gastos do mês <small>${money(T.out)}</small></h2>${finChartMonth(T)}</section>
+        <section class="card"><h2>${icon('calendar', 16)}Próximos meses</h2>${finChartYear()}</section>
       </div>
       <div class="section-title"><span>Contas do mês</span><button type="button" class="btn primary sm" data-action="fin-new-sheet">${icon('plus', 16)}Adicionar</button></div>
       ${finToolbar()}<div id="fin-list-box">${finListHtml(es)}</div>`;

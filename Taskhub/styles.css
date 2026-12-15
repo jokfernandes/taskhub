@@ -1515,4 +1515,53 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 @media (max-width: 860px) { .mb-head:not(:has(.ref-crumbs)) { display: none; } }
 /* concluído usa o segundo acento; título com espaço para o ç e o g da Manjari */
 .task.done .check, .cl-item.done .check { background: var(--accent2); border-color: var(--accent2); color: var(--accent2-ink); }
-.page-head h1 { line-height: 1.14; padding-bottom: 2px; }
+.page-head h1 { line-height: 1.14; padding-bottom: 14px; margin-bottom: -4px; }
+
+/* ---------- v45: Finanças (número primeiro, medidores, listas abertas) ---------- */
+.fin-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; overflow: visible; margin: 0 0 14px; padding: 0; }
+.fin-card { padding: 18px 20px 16px; border-radius: var(--r-card); gap: 6px; min-height: 132px; justify-content: space-between; }
+.fin-card span { font-size: 14px; color: var(--text); font-weight: 500; }
+.fin-card b { font: 400 clamp(22px, 2.1vw, 32px)/1.05 var(--font-display); letter-spacing: -0.03em; padding-top: 4px; white-space: nowrap; }
+.fin-card small { color: var(--text-3); }
+.fin-card .fin-late { display: block; font-style: normal; color: var(--danger); margin-top: 2px; }
+:root[data-theme] .fin-card.hero { grid-column: span 2; position: relative; overflow: hidden; isolation: isolate; background: var(--hero-base); color: var(--on-hero); border: 1px solid var(--border); border-radius: var(--r-hero); padding: 22px 24px; min-height: 190px; }
+.fin-card.hero > * { position: relative; z-index: 2; }
+.fin-card.hero::before { content: ""; position: absolute; inset: -34% -20% -14%; z-index: 0; will-change: transform; background: radial-gradient(70% 62% at 46% 104%, var(--blob1) 0, transparent 78%), radial-gradient(52% 58% at 98% 102%, var(--blob2) 0, transparent 78%), radial-gradient(46% 48% at -2% 106%, var(--blob3) 0, transparent 76%); animation: hero-flow 11s ease-in-out infinite alternate; }
+.fin-card.hero::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background-image: var(--grain-img); opacity: var(--grain); }
+:root[data-theme] .fin-card.hero span { color: var(--on-hero); }
+:root[data-theme] .fin-card.hero small { color: var(--on-hero-2); }
+.fin-card.hero b { font: 700 clamp(44px, 6vw, 72px)/0.95 var(--font-display); letter-spacing: -0.045em; }
+.fin-gauges { display: grid; grid-template-columns: 0.9fr 1.1fr 1.1fr; gap: 12px; padding: 12px; margin: 0 0 22px; border-radius: var(--r-hero); background: color-mix(in srgb, var(--text) 4%, transparent); border: 1px solid var(--border); }
+.fin-gauges .card { position: relative; margin: 0; border-radius: var(--r-card); display: flex; flex-direction: column; }
+.fin-gauge-card .fin-gauge { margin: auto; width: 100%; }
+.fin-gauges h2 { justify-content: flex-start; align-items: center; gap: 10px; font-weight: 500; }
+.fin-gauges h2 small { margin-left: auto; }
+.fin-gauges h2 .ico { width: 34px; height: 34px; padding: 9px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); flex: none; }
+.fin-gauge { position: relative; max-width: 260px; margin: 6px auto 0; }
+.fin-gauge svg { display: block; width: 100%; height: auto; overflow: visible; }
+.fg-track, .fg-fill { fill: none; stroke-width: 16; stroke-linecap: round; }
+.fg-track { stroke: var(--heat0); }
+.fg-fill { stroke: url(#fg-grad); }
+.fg-mid { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; display: flex; flex-direction: column; }
+.fg-mid b { font: 400 40px/1 var(--font-display); letter-spacing: -0.03em; }
+.fg-mid small { font-size: 12px; color: var(--text-3); margin-top: 4px; }
+.fin-tabs { border-radius: 999px; padding: 4px; }
+.fin-tabs button { border-radius: 999px; }
+.fin-list, .fin-accts { gap: 0; }
+:root[data-theme] .fin-row, :root[data-theme] .fin-acct { box-shadow: none; background: transparent; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 10px 6px; }
+:root[data-theme] .fin-row:hover, :root[data-theme] .fin-acct:hover { background: color-mix(in srgb, var(--text) 4%, transparent); border-radius: 16px; border-bottom-color: transparent; }
+.fin-amt { font-variant-numeric: tabular-nums; font-weight: 600; }
+.fin-tile { border-radius: var(--r-card); padding: 18px 20px; }
+.fin-tile-b b { font-family: var(--font-display); font-size: 20px; font-weight: 400; }
+@media (max-width: 1180px) { .fin-gauges { grid-template-columns: 1fr 1fr; } .fin-gauge-card { grid-column: span 2; } }
+@media (max-width: 860px) {
+  .fin-sum { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -16px 14px; padding: 0 16px 4px; scroll-padding: 16px; }
+  .fin-card { flex: 0 0 62%; }
+  :root[data-theme] .fin-card.hero { flex-basis: 86%; }
+  .fin-gauges { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -16px 22px; padding: 0 16px 4px; border: 0; background: none; border-radius: 0; }
+  .fin-gauges .card { flex: 0 0 88%; scroll-snap-align: center; }
+  .fin-gauge-card { grid-column: auto; }
+}
+:root[data-motion="off"] .fin-card.hero::before { animation: none; }
+@media (prefers-reduced-motion: reduce) { .fin-card.hero::before { animation: none !important; } }
+.fin-chk[aria-pressed="true"] { background: var(--accent2); border-color: var(--accent2); color: var(--accent2-ink); }
