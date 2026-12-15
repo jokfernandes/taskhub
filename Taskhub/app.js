@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const VERSION = 'v43'; // mesmo número do CACHE no sw.js
+  const VERSION = 'v44'; // mesmo número do CACHE no sw.js
   const CFG = window.TASKHUB_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -1909,7 +1909,7 @@
     if (S.route.view === 'home') view = homeView();
     baseTitle = title === APP_NAME ? APP_NAME : `${title} · ${APP_NAME}`;
     setDocTitle(baseTitle);
-    blurIn(app); app.innerHTML = `<div class="shell"><button type="button" class="skip-link" data-action="skip-main">Pular para o conteúdo</button>${sidebar()}<main class="main" id="main" tabindex="-1">
+    blurIn(app); app.innerHTML = `<div class="shell"><button type="button" class="skip-link" data-action="skip-main">Pular para o conteúdo</button>${sidebar()}<main class="main${S.route.view === 'refs' ? ' canvas' : ''}" id="main" tabindex="-1">
       <header class="topbar"><img class="logo-img" src="brand/symbol.png" alt="" width="26" height="25"><span class="tb-title">${esc(title)}</span><button type="button" class="icon-btn tb-search" data-action="search" aria-label="Buscar em tarefas e finanças">${icon('search', 19)}</button></header>
       <div class="view">${view}</div></main>${tabbar()}${fabBtn()}</div>`;
 
@@ -4631,26 +4631,25 @@
     const cur = refCurrent(), path = cur ? refPath(cur) : [], bid = cur ? cur.id : null;
     mbPlaceNew(bid);
     const items = refKids(bid).sort(byOrder);
-    return `${cur ? `<nav class="ref-crumbs" aria-label="Caminho"><a class="crumb" href="#/referencias">${icon('chev', 13)}Referências</a>${path.slice(0, -1).map((x) => `<a class="crumb" href="#/referencias/${x.id}">${icon('chev', 13)}${esc(refName(x))}</a>`).join('')}</nav>` : ''}
-      <div class="page-head"><div><h1>${cur ? esc(refName(cur)) : 'Referências'}</h1><p class="sub">${cur ? REF_KINDS[cur.kind].label : 'Quadro livre de links, imagens e textos'}</p></div>
-        ${cur ? `<button type="button" class="btn ghost" data-action="ref-edit" data-id="${cur.id}">${icon('edit', 16)}Editar</button>` : ''}</div>
-      <div class="ref-bar">
-        <form class="ref-add" data-form="refadd"><input class="input" id="ref-url" placeholder="Cole links e pressione Enter" aria-label="Novo link" autocomplete="off" inputmode="url"><button type="submit" class="btn primary">Adicionar</button></form>
-        <div class="ref-tools">
-          <button type="button" class="btn sm" data-action="ref-new" data-value="text">${icon('edit', 15)}Texto</button>
-          <button type="button" class="btn sm" data-action="ref-pick-file">${icon('image', 15)}Imagem</button>
-          <button type="button" class="btn sm" data-action="ref-new" data-value="folder">${icon('folder', 15)}Pasta</button>
-          <button type="button" class="btn sm" data-action="ref-new" data-value="group">${icon('layers', 15)}Grupo</button>
-          <button type="button" class="btn sm" data-action="ref-new" data-value="project">${icon('board', 15)}Projeto</button>
-        </div>
-      </div>
+    const tool = (attrs, ic, label) => `<button type="button" class="mb-tool" ${attrs} aria-label="${label}" title="${label}">${icon(ic, 18)}<span>${label}</span></button>`;
+    return `<div class="mb-stage">
       <div class="mb" id="mb" role="application" aria-label="Quadro. Arraste itens e o fundo. Ctrl e roda ampliam. Setas movem o item selecionado.">
         <div class="mb-world" id="mb-world"><svg class="mb-edges" id="mb-edges" width="1" height="1" aria-hidden="true"></svg>${items.map(mbItemHTML).join('')}</div>
         ${items.length ? '' : '<div class="mb-empty"><p><b>Quadro vazio</b></p><p>Cole um link ou imagem, ou crie um texto. Depois arraste tudo para onde quiser.</p></div>'}
         <div class="mb-bar" id="mb-bar" hidden></div>
         <div class="mb-hint" id="mb-hint" hidden>Escolha o item de destino<button type="button" class="mb-btn" data-action="mb-link-cancel">Cancelar</button></div>
         <div class="mb-zoom"><button type="button" class="mb-btn sq" data-action="mb-zoom-out" aria-label="Diminuir zoom" title="Diminuir zoom">−</button><span id="mb-zl" aria-live="off">100%</span><button type="button" class="mb-btn sq" data-action="mb-zoom-in" aria-label="Aumentar zoom" title="Aumentar zoom">+</button><button type="button" class="mb-btn sq" data-action="mb-fit" aria-label="Ajustar tudo na tela" title="Ajustar tudo na tela">${icon('expand', 16)}</button></div>
-      </div>`;
+      </div>
+      <header class="mb-head">
+        ${cur ? `<nav class="ref-crumbs" aria-label="Caminho"><a class="crumb" href="#/referencias">${icon('chev', 13)}Referências</a>${path.slice(0, -1).map((x) => `<a class="crumb" href="#/referencias/${x.id}">${icon('chev', 13)}${esc(refName(x))}</a>`).join('')}</nav>` : ''}
+        <div class="mb-title"><h1>${cur ? esc(refName(cur)) : 'Referências'}</h1>${cur ? `<button type="button" class="mb-btn sq" data-action="ref-edit" data-id="${cur.id}" aria-label="Editar" title="Editar">${icon('edit', 15)}</button>` : ''}</div>
+      </header>
+      <div class="mb-dock" role="toolbar" aria-label="Adicionar ao quadro">
+        <form class="mb-add" data-form="refadd"><input class="input" id="ref-url" placeholder="Cole um link" aria-label="Novo link" autocomplete="off" inputmode="url"><button type="submit" class="mb-go" aria-label="Adicionar link" title="Adicionar link">${icon('plus', 18)}</button></form>
+        <i class="mb-sep" aria-hidden="true"></i>
+        ${tool('data-action="ref-new" data-value="text"', 'edit', 'Texto')}${tool('data-action="ref-pick-file"', 'image', 'Imagem')}${tool('data-action="ref-new" data-value="folder"', 'folder', 'Pasta')}${tool('data-action="ref-new" data-value="group"', 'layers', 'Grupo')}${tool('data-action="ref-new" data-value="project"', 'board', 'Projeto')}
+      </div>
+    </div>`;
   }
   // linhas curvas entre itens
   function mbCurve(a, b) {
