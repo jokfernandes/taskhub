@@ -135,7 +135,7 @@ function pomoSide(num) {
   const from = ymd(days[0].d), by = new Map();
   if (pomoDB()) S.pomo.forEach((r) => { if (r.day >= from && r.task_id && getTask(r.task_id)) by.set(r.task_id, (by.get(r.task_id) || 0) + (r.minutes || 0)); });
   const list = [...by].sort((a, b) => b[1] - a[1]).slice(0, 4);
-  return `<section class="card pomo-side">
+  return `<section class="card pomo-side ${sum || S.pomoCfg ? '' : 'empty-7'}">
       <h2>Últimos 7 dias<button type="button" class="icon-btn sm ${S.pomoCfg ? 'on' : ''}" data-action="pomo-cfg" aria-expanded="${!!S.pomoCfg}" aria-label="Ajustar durações" title="Ajustar durações">${icon('sliders', 16)}</button></h2>
       ${S.pomoCfg ? `<div class="pomo-cfg"><div class="cfg">
           ${num('pc-focus', PM.cfg.focus, 'Foco (min)')}${num('pc-short', PM.cfg.short, 'Pausa curta (min)')}

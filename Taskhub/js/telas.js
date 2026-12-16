@@ -54,6 +54,7 @@ function sidebar() {
         <button type="button" class="nav-item" data-action="search"><span class="nav-ico">${icon('search')}</span><span class="grow">Buscar</span><kbd class="kbd">${IS_MAC ? '⌘K' : 'Ctrl K'}</kbd></button>
         <a class="nav-item ${v === 'home' ? 'active' : ''}" href="#/"><span class="nav-ico">${icon('home')}</span><span class="grow">Visão geral</span></a>
         <a class="nav-item ${v === 'pomodoro' ? 'active' : ''}" href="#/pomodoro"><span class="nav-ico">${icon('timer')}</span><span class="grow">Pomodoro</span>${PM.running ? '<span class="count" aria-label="em andamento">●</span>' : ''}</a>
+        <a class="nav-item ${v === 'calendar' ? 'active' : ''}" href="#/calendario"><span class="nav-ico">${icon('calendar')}</span><span class="grow">Calendário</span></a>
         <a class="nav-item ${v === 'finance' ? 'active' : ''}" href="#/financas"><span class="nav-ico">${icon('wallet')}</span><span class="grow">Finanças</span></a>
         <a class="nav-item ${v === 'refs' ? 'active' : ''}" href="#/referencias"><span class="nav-ico">${icon('link')}</span><span class="grow">Referências</span></a>
         <a class="nav-item ${v === 'review' ? 'active' : ''}" href="#/revisao"><span class="nav-ico">${icon('listcheck')}</span><span class="grow">Revisão semanal</span></a>
@@ -359,9 +360,9 @@ function projectView(p) {
       </div>
       ${tab !== 'activity' ? `<form class="quick" data-form="quick-add" autocomplete="off">
         <span class="plus">${icon('plus', 18)}</span>
-        <input id="quick" placeholder="Adicionar tarefa (ex.: Carrossel amanhã !4 #social)" aria-label="Adicionar tarefa">
+        <input id="quick" placeholder="Adicionar tarefa (ex.: Carrossel amanhã 14h !4 #social)" aria-label="Adicionar tarefa">
         <button type="button" class="btn ghost" data-action="new-recurring" data-id="${p.id}">${icon('repeat', 15)}Recorrente</button>
-        <kbd>N</kbd></form>` : ''}
+        <kbd>N</kbd></form><p class="qk-read" data-for="quick" data-empty="" aria-live="polite"></p>` : ''}
       <div id="tasks-area">${tasksArea(p)}</div>`;
 }
 
@@ -419,7 +420,7 @@ function tabbar() {
       <a class="tab${cur(v === 'home')}" href="#/">${icon('home', 22)}<span>Início</span></a>
       <button class="tab${cur(v === 'project')}" data-action="tab-sheet" data-value="projects">${icon('folder', 22)}<span>Projetos</span></button>
       <a class="tab${cur(v === 'finance')}" href="#/financas">${icon('wallet', 22)}<span>Finanças</span></a>
-      <button class="tab${cur(v === 'review' || v === 'pomodoro' || v === 'refs')}" data-action="tab-sheet" data-value="more">${icon('more', 22)}<span>Mais</span></button>
+      <button class="tab${cur(v === 'calendar' || v === 'review' || v === 'pomodoro' || v === 'refs')}" data-action="tab-sheet" data-value="more">${icon('more', 22)}<span>Mais</span></button>
     </nav>`;
 }
 function sheet(kind) {
@@ -429,7 +430,8 @@ function sheet(kind) {
         ${projNav(true)}
         <button type="button" class="nav-item" data-action="new-project">${icon('plus')}<span class="grow">Novo projeto</span></button>
         ${archivedNav()}`
-    : `<a class="nav-item" href="#/referencias" data-action="close-overlay">${icon('link')}<span class="grow">Referências</span></a>
+    : `<a class="nav-item" href="#/calendario" data-action="close-overlay">${icon('calendar')}<span class="grow">Calendário</span></a>
+        <a class="nav-item" href="#/referencias" data-action="close-overlay">${icon('link')}<span class="grow">Referências</span></a>
         <a class="nav-item" href="#/pomodoro" data-action="close-overlay">${icon('timer')}<span class="grow">Pomodoro</span></a>
         <a class="nav-item" href="#/revisao" data-action="close-overlay">${icon('listcheck')}<span class="grow">Revisão semanal</span></a>
         <button type="button" class="nav-item" data-action="appearance">${icon('palette')}<span class="grow">Aparência</span></button>
@@ -489,10 +491,10 @@ window.addEventListener('scroll', () => requestAnimationFrame(updFab), { passive
 const quickDue = (cur) => `<div class="qd" role="group" aria-label="Prazo rápido">${[['0', 'Hoje'], ['1', 'Amanhã'], ['7', 'Em 1 semana']].map(([n, l]) => `<button type="button" class="qd-btn ${cur === ymd(addDays(new Date(), Number(n))) ? 'on' : ''}" data-action="quick-due" data-value="${n}">${l}</button>`).join('')}</div>`;
 function fabBtn() {
   const v = S.route.view;
-  const show = v === 'home' || (v === 'project' && S.route.tab !== 'activity');
+  const show = v === 'home' || v === 'calendar' || (v === 'project' && S.route.tab !== 'activity');
   return show && liveProjects().length ? `<button type="button" class="fab ${v === 'project' ? 'round' : ''}" data-action="new-task-sheet" aria-label="Nova tarefa">${icon('plus', 20)}<span>Nova tarefa</span></button>` : '';
 }
-function newTaskSheet() {
+function newTaskSheet(at = {}) {
   const live = liveProjects();
   if (!live.length) { projectDialog(null); return; }
   const rp = S.route.view === 'project' ? getProject(S.route.id) : null;
@@ -500,15 +502,15 @@ function newTaskSheet() {
   blurIn(overlay);
   overlay.innerHTML = `<div class="overlay sheet-bg" data-action="close-overlay-bg"><div class="sheet" role="dialog" aria-label="Nova tarefa">
       <div class="sheet-title">Nova tarefa</div>
-      <form data-form="sheet-add" autocomplete="off">
+      <form data-form="sheet-add" autocomplete="off" ${at.time ? `data-time="${at.time}"` : ''}>
         <input class="input" id="sa-title" name="title" placeholder="O que precisa ser feito?" required maxlength="120" aria-label="Título">
         ${live.length > 1 ? `<select class="select" name="project" aria-label="Projeto">${live.map((p) => `<option value="${p.id}" ${p.id === cur ? 'selected' : ''}>${esc(pathName(p))}</option>`).join('')}</select>` : `<input type="hidden" name="project" value="${cur}">`}
         <div class="split">
-          <label class="field-in"><span class="lbl">Prazo</span><input class="input" type="date" name="due" aria-label="Prazo"></label>
+          <label class="field-in"><span class="lbl">Prazo</span><input class="input" type="date" name="due" value="${at.due || ''}" aria-label="Prazo"></label>
           <label class="field-in"><span class="lbl">Prioridade</span><select class="select" name="priority" aria-label="Prioridade">${[1, 2, 3, 4, 5].map((k) => `<option value="${k}" ${k === 3 ? 'selected' : ''}>${PRIO[k]}</option>`).join('')}</select></label>
         </div>
-        ${quickDue('')}
-        <small class="hint">Atalhos no fim do título: hoje, sexta, 12/12, !1 a !5, #etiqueta.</small>
+        ${at.time ? `<small class="hint">${cap(parseYMD(at.due).toLocaleDateString('pt-BR', { weekday: 'long' }))}, às ${hourText(at.time)}</small>` : quickDue(at.due || '')}
+        <small class="hint qk-read" data-for="sa-title" data-empty="Escreva no fim: amanhã, dia 20, 14h, toda segunda, !4, #etiqueta">Escreva no fim: amanhã, dia 20, 14h, toda segunda, !4, #etiqueta</small>
         <button class="btn primary block" type="submit">Criar tarefa</button>
         <button type="button" class="btn ghost block" data-action="sheet-recurring">${icon('repeat', 15)}Tornar recorrente</button>
       </form></div></div>`;
@@ -537,6 +539,7 @@ function render() {
     }
   }
   if (S.route.view === 'pomodoro') { view = pomoFull ? pomoFullView() : pomodoroView(); title = 'Pomodoro'; }
+  if (S.route.view === 'calendar') { view = calendarView(); title = 'Calendário'; }
   if (S.route.view === 'review') { view = reviewView(); title = 'Revisão semanal'; }
   if (S.route.view === 'finance') { const fi = S.route.item && finItem(S.route.item); view = fi ? finDetail(fi) : financeView(); title = fi ? fi.name : 'Finanças'; }
   if (S.route.view === 'refs') { const rc = refCurrent(); view = refsView(); title = rc ? refName(rc) : 'Referências'; }
@@ -557,6 +560,7 @@ function render() {
   segPills();
   flipPlay(F);
   markOpen();
+  calAfterRender();
   mbWaveAfterRender();
   if (S.route.view === 'refs') mbAfterRender();
   if (keep) {

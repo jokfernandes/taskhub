@@ -738,6 +738,7 @@ document.addEventListener('drop', (e) => {
 function parseRoute() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   if (parts[0] === 'pomodoro') return { view: 'pomodoro' };
+  if (parts[0] === 'calendario') return { view: 'calendar' };
   if (parts[0] === 'revisao') return { view: 'review' };
   if (parts[0] === 'referencias') return { view: 'refs', ref: parts[1] || null };
   if (parts[0] === 'financas') return { view: 'finance', item: parts[1] === 'item' && parts[2] ? parts[2] : null };

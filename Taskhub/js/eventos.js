@@ -538,12 +538,11 @@ document.addEventListener('submit', async (e) => {
     const title = input.value.trim();
     const p = getProject(S.route.id);
     if (!title || !p) return;
-    const { title: name, ...extra } = parseQuick(title);
-    createTask(p.id, name, extra);
+    const msg = quickCreate(p.id, parseQuick(title));
     input.value = '';
     refresh();
+    quickRead(document.getElementById('quick'));
     document.getElementById('quick').focus();
-    const msg = quickSummary({ ...extra });
     if (msg) toast(msg);
   } else if (kind === 'project') {
     const f = new FormData(form);
@@ -564,6 +563,7 @@ document.addEventListener('submit', async (e) => {
       render();
     } else {
       const p = createProject({ ...data, is_group: isG, parent_id: isG || !par ? null : par.id });
+      if (f.get('model')) modelApply(p, String(f.get('model')));
       closeOverlay();
       location.hash = `#/p/${p.id}`;
       render();
@@ -633,11 +633,14 @@ document.addEventListener('submit', async (e) => {
     const title = String(f.get('title')).trim();
     const p = getProject(String(f.get('project')));
     if (!title || !p) return;
-    const q = parseQuick(title), due = q.due_date || String(f.get('due')) || null, priority = q.priority || Number(f.get('priority')) || 3;
-    createTask(p.id, q.title, { priority, due_date: due, labels: q.labels });
+    const q = parseQuick(title), due = String(f.get('due')) || null;
+    if (!q.due_date && due) q.due_date = due;
+    if (!q.due_time && form.dataset.time) q.due_time = form.dataset.time;
+    if (!q.priority) q.priority = Number(f.get('priority')) || 3;
+    const msg = quickCreate(p.id, q);
     closeOverlay();
     render();
-    toast(quickSummary(q) || 'Tarefa criada');
+    toast(msg || 'Tarefa criada');
   } else if (kind === 'auth') {
     const f = new FormData(form);
     const email = String(f.get('email') || '').trim();
@@ -757,6 +760,8 @@ document.addEventListener('change', (e) => {
   if (el.id === 'd-title') {
     const v = el.value.trim();
     if (v && v !== t.title) { updateTask(t, { title: v }); refresh(); } else el.value = t.title;
+  } else if (el.id === 'd-time') {
+    updateTask(t, { due_time: el.value || null }); afterTaskChange(t.id);
   } else if (el.id === 'd-due') {
     updateTask(t, { due_date: el.value || null }); afterTaskChange(t.id);
   } else if (el.id === 'd-next') {

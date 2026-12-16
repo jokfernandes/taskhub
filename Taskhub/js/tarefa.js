@@ -58,7 +58,7 @@ function gcalUrl(t) {
   const f = (x) => ymd(x).replace(/-/g, '');
   const p = getProject(t.project_id);
   const details = [t.description, p ? `Projeto: ${p.name}` : ''].filter(Boolean).join('\n\n').slice(0, 1200);
-  const q = new URLSearchParams({ action: 'TEMPLATE', text: t.title, dates: `${f(d)}/${f(addDays(d, 1))}`, details });
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: t.title, dates: t.due_time ? `${f(d)}T${t.due_time.replace(':', '')}00/${f(t.due_time >= '23' ? addDays(d, 1) : d)}T${String((+t.due_time.slice(0, 2) + 1) % 24).padStart(2, '0')}${t.due_time.slice(3, 5)}00` : `${f(d)}/${f(addDays(d, 1))}`, details });
   if (t.recurrence) q.set('recur', rrule(t.recurrence));
   return 'https://calendar.google.com/calendar/render?' + q.toString();
 }
@@ -117,7 +117,7 @@ function drawerHTML(t) {
                 <input class="input" id="d-label" placeholder="Nova etiqueta e Enter" aria-label="Nova etiqueta" autocomplete="off" maxlength="24">
                 ${(() => { const s = labelIdeas(t); return s.length ? `<div class="lb-ideas" role="group" aria-label="Etiquetas usadas">${s.map((l) => `<button type="button" data-action="add-label" data-value="${esc(l)}">#${esc(l)}</button>`).join('')}</div>` : ''; })()}</div>`
             : DPOP === 'ms' && !tpl ? `<div class="dpop" role="menu">${[{ id: '', title: 'Nenhum' }, ...ms].map((m) => `<button type="button" role="menuitemradio" aria-checked="${(t.milestone_id || '') === m.id}" class="${(t.milestone_id || '') === m.id ? 'on' : ''}" data-action="set-ms" data-value="${m.id}">${esc(m.title)}${m.due_date ? `<small>${shortDate(m.due_date)}</small>` : ''}</button>`).join('')}</div>`
-            : DPOP === 'due' && !tpl ? `<div class="dpop wide"><input class="input" type="date" id="d-due" value="${esc(t.due_date || '')}" aria-label="Prazo">${quickDue(t.due_date)}${t.due_date ? `<button type="button" class="btn gcal" data-action="add-gcal">${icon('calendar', 15)}Adicionar ao Google Agenda</button>` : ''}</div>` : '';
+            : DPOP === 'due' && !tpl ? `<div class="dpop wide"><input class="input" type="date" id="d-due" value="${esc(t.due_date || '')}" aria-label="Prazo">${quickDue(t.due_date)}${has14() && t.due_date ? `<label class="due-time">Horário<input class="input" type="time" id="d-time" value="${esc(t.due_time || '')}"></label>` : ''}${t.due_date ? `<button type="button" class="btn gcal" data-action="add-gcal">${icon('calendar', 15)}Adicionar ao Google Agenda</button>` : ''}</div>` : '';
  return `<div class="props" role="group" aria-label="Propriedades">
             ${!tpl ? chip('status', `<i class="st-dot st-${t.status}"></i>`, STATUS[t.status]) : ''}
             ${chip('prio', `<i class="pdot p${t.priority}"></i>`, `P${t.priority} · ${PRIO[t.priority]}`)}
@@ -272,19 +272,21 @@ function projectDialog(p, opts) {
   const emoji = p ? p.emoji : EMOJIS[0];
   const grp = isGroup(p), groups = liveGroups().filter((g) => !p || g.id !== p.id);
   const curParent = p ? (p.parent_id || '') : ((opts && opts.parent) || '');
-  const ttl = p ? (grp ? 'Editar grupo' : 'Editar projeto') : 'Novo projeto';
+  const ttl = p ? (grp ? 'Editar grupo' : 'Editar projeto') : 'Novo projeto', model = !p && opts && opts.model ? S.templates.find((x) => x.id === opts.model) : null;
   blurIn(overlay); overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog" role="dialog" aria-label="${ttl}">
       <h2>${ttl}</h2>
+      ${model ? `<p class="dlg-text">Modelo “${esc(model.name)}”: ${plural(modelTasks(model.data.text).length, 'tarefa', 'tarefas')}.</p>` : ''}
       <form data-form="project" data-id="${p ? p.id : ''}">
-        ${!p ? '<div class="field"><label for="pj-kind">Tipo</label><select class="select" id="pj-kind" name="kind"><option value="project">Projeto (tem tarefas)</option><option value="group">Grupo (reúne projetos)</option></select></div>' : ''}
+        ${model ? `<input type="hidden" name="model" value="${model.id}">` : ''}${!p && !model ? '<div class="field"><label for="pj-kind">Tipo</label><select class="select" id="pj-kind" name="kind"><option value="project">Projeto (tem tarefas)</option><option value="group">Grupo (reúne projetos)</option></select></div>' : ''}
         <div class="field"><label for="pj-name">Nome</label><input class="input" id="pj-name" name="name" value="${esc(p ? p.name : '')}" placeholder="Ex.: Site portfólio" required maxlength="60"></div>
         ${!grp && groups.length ? `<div class="field" id="pj-parent-wrap"><label for="pj-parent">Dentro de</label><select class="select" id="pj-parent" name="parent"><option value="">Nenhum grupo</option>${groups.map((g) => `<option value="${g.id}" ${g.id === curParent ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div>` : ''}
-        <div class="field"><label for="pj-desc">Descrição</label><input class="input" id="pj-desc" name="description" value="${esc(p ? p.description : '')}" placeholder="Opcional" maxlength="120"></div>
+        <div class="field"><label for="pj-desc">Descrição</label><input class="input" id="pj-desc" name="description" value="${esc(p ? p.description : model ? model.data.description || '' : '')}" placeholder="Opcional" maxlength="120"></div>
         <input type="hidden" name="emoji" value="${esc(emoji)}">
         <div class="field"><span class="lbl">Cor</span><input type="hidden" name="color" value="${esc(colorOf(p))}">
           <div class="color-pick"><button type="button" class="sw none ${!colorOf(p) ? 'on' : ''}" data-action="pick-color" data-value="" aria-label="Cor automática" title="Cor automática" aria-pressed="${!colorOf(p)}"></button>${COLORS.map((c) => `<button type="button" class="sw ${colorOf(p) === c ? 'on' : ''}" style="background:${c}" data-action="pick-color" data-value="${c}" aria-label="${COLOR_NAMES[COLORS.indexOf(c)]}" title="${COLOR_NAMES[COLORS.indexOf(c)]}" aria-pressed="${colorOf(p) === c}"></button>`).join('')}</div></div>
+        ${p && !grp ? `<button type="button" class="link-btn pj-model" data-action="model-save" data-id="${p.id}">Salvar como modelo</button>` : ''}
         <div class="acts">
-          ${p ? `<div class="l"><button type="button" class="btn" data-action="archive-project" data-id="${p.id}">${icon('archive', 15)}Arquivar</button><button type="button" class="btn danger ghost" data-action="delete-project" data-id="${p.id}">Excluir</button></div>` : '<span></span>'}
+          ${p ? `<div class="l"><button type="button" class="btn" data-action="archive-project" data-id="${p.id}">${icon('archive', 15)}Arquivar</button><button type="button" class="btn danger ghost" data-action="delete-project" data-id="${p.id}">Excluir</button></div>` : `<div class="l"><button type="button" class="link-btn" data-action="models">Modelos</button></div>`}
           <div class="r"><button type="button" class="btn" data-action="close-overlay">Cancelar</button><button class="btn primary" type="submit">${p ? 'Salvar' : 'Criar'}</button></div>
         </div>
       </form></div></div>`;
@@ -386,7 +388,7 @@ function commands() {
 let cmdText = '';
 function runCommand(id) {
   closeOverlay();
-  if (id === 'create') { newTaskSheet(); const i = document.getElementById('sa-title'); if (i) i.value = cmdText; return; }
+  if (id === 'create') { newTaskSheet(); const i = document.getElementById('sa-title'); if (i) { i.value = cmdText; quickRead(i); } return; }
   if (id.startsWith('proj:')) { location.hash = `#/p/${id.slice(5)}`; return; }
   if (id.startsWith('ref:')) { const n = getRef(id.slice(4)); if (!n) return; mb.sel = { t: 'i', id: n.id }; location.hash = isRefBox(n) ? `#/referencias/${n.id}` : `#/referencias${n.parent_id ? '/' + n.parent_id : ''}`; return; }
   const c = commands().find((x) => x.id === id);
@@ -481,36 +483,4 @@ function seedDemo() {
   createTemplate(p.id, { title: 'Revisar métricas da semana', priority: 3, rec: { freq: 'weekly', days: [1], interval: 1, day: null, paused: false }, start: ymd(new Date()) });
   location.hash = `#/p/${p.id}`;
   render();
-}
-
-/* ---------- adição rápida: "Carrossel amanhã !4 #social" ---------- */
-const WEEKDAYS = { domingo: 0, segunda: 1, terca: 2, quarta: 3, quinta: 4, sexta: 5, sabado: 6 };
-// Só lê atalhos no fim do texto, para não mexer em palavras que fazem parte do título.
-function parseQuick(raw) {
-  const words = String(raw).trim().split(/\s+/), out = { labels: [] };
-  while (words.length > 1) {
-    const w = words[words.length - 1], low = fold(w), before = fold(words[words.length - 2]);
-    let m, due = null;
-    if (/^![1-5]$/.test(w) && !out.priority) out.priority = Number(w[1]);
-    else if (/^#\p{L}[\p{L}\p{N}_-]*$/u.test(w)) { const l = w.slice(1, 25); if (!out.labels.includes(l)) out.labels.unshift(l); }
-    else {
-      const today = startOfDay(new Date()), dayWord = !['a', 'da', 'de', 'do', 'na', 'no'].includes(before);
-      if (low === 'hoje' && dayWord) due = today;
-      else if (low === 'amanha' && dayWord) due = addDays(today, 1);
-      else if (Object.prototype.hasOwnProperty.call(WEEKDAYS, low) && dayWord) due = addDays(today, ((WEEKDAYS[low] - today.getDay() + 6) % 7) + 1);
-      else if ((m = /^(\d{1,2})\/(\d{1,2})$/.exec(w))) {
-        const d = new Date(today.getFullYear(), m[2] - 1, +m[1]);
-        if (d.getMonth() === m[2] - 1) { if (d < today) d.setFullYear(d.getFullYear() + 1); due = d; }
-      }
-      if (!due || out.due_date) break;
-      out.due_date = ymd(due);
-    }
-    words.pop();
-  }
-  out.title = words.join(' ');
-  return out;
-}
-function quickSummary(q) {
-  const parts = [q.due_date ? `prazo ${shortDate(q.due_date)}` : '', q.priority ? `prioridade ${PRIO[q.priority].toLowerCase()}` : '', ...q.labels.map((l) => `#${l}`)].filter(Boolean);
-  return parts.length ? `Tarefa criada · ${parts.join(' · ')}` : '';
 }

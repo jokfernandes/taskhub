@@ -3,7 +3,7 @@
    Utilidades, estado, persistência, desfazer e ações de domínio. */
 'use strict';
 
-const VERSION = 'v66'; // mesmo número do CACHE no sw.js
+const VERSION = 'v67'; // mesmo número do CACHE no sw.js
 const CFG = window.TASKHUB_CONFIG || {};
 const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -492,6 +492,7 @@ function createTask(projectId, title, extra) {
   return t;
 }
 function updateTask(t, patch) {
+  if (patch.due_date === null && t.due_time) patch = { ...patch, due_time: null }; // sem dia, o horário não faz sentido
   Object.assign(t, patch, { updated_at: nowISO() });
   persist('tasks', t);
 }

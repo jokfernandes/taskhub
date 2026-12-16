@@ -384,7 +384,7 @@ function runRecurrences() {
       const t = baseTask(p.id, p.task_counter, tpl.title, {
         id, description: tpl.description, priority: tpl.priority, labels: [...tpl.labels],
         checklist: tpl.checklist.map((c) => ({ id: uid(), text: c.text, done: false })),
-        due_date: occ, recur_source: tpl.id, links: (tpl.links || []).map((l) => ({ ...l, id: uid() }))
+        due_date: occ, recur_source: tpl.id, links: (tpl.links || []).map((l) => ({ ...l, id: uid() })), ...(tpl.due_time ? { due_time: tpl.due_time } : {})
       });
       S.tasks.push(t);
       // Só insere se o servidor ainda não tiver: não sobrescreve o que outro aparelho já concluiu.
@@ -407,12 +407,13 @@ function createTemplate(projectId, { title, priority, rec, start, extra }) {
 }
 
 /* ---------- formatação ---------- */
+const hourText = (s) => { const [h, m] = String(s).split(':'); return `${+h}h${m && m !== '00' ? m : ''}`; }; // "14:30" → "14h30"
 function dueInfo(t) {
   if (!t.due_date) return null;
   const dt = parseYMD(t.due_date);
   const diff = Math.round((dt - startOfDay(new Date())) / DAY_MS);
   const label = diff === 0 ? 'Hoje' : diff === 1 ? 'Amanhã' : diff === -1 ? 'Ontem' : `${dt.getDate()} ${MONTHS[dt.getMonth()]}`;
-  return { label, overdue: diff < 0 && t.status !== 'done', diff };
+  return { label: t.due_time ? `${label}, ${hourText(t.due_time)}` : label, overdue: diff < 0 && t.status !== 'done', diff };
 }
 function dayLabel(iso) {
   const d = new Date(iso);
