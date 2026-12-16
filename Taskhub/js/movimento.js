@@ -148,9 +148,41 @@ function mbWave(x, y) {
 /* ---------- símbolo: pílulas se separam e voltam (dia concluído, meta de água) ---------- */
 function symBurst() {
   if (motionOff()) return;
-  document.querySelectorAll('.brand .sym, .topbar .sym').forEach((el) => { el.classList.remove('burst'); void el.offsetWidth; el.classList.add('burst'); });
+  document.querySelectorAll('.brand .sym, .topbar .sym, .td-done .sym').forEach((el) => { el.classList.remove('burst'); void el.offsetWidth; el.classList.add('burst'); });
   const heat = document.querySelector('.view .heat');
   if (heat) { heat.classList.remove('wave'); void heat.offsetWidth; heat.classList.add('wave'); }
+}
+
+/* ---------- dia concluído: não sobrou nada em Hoje ---------- */
+const inToday = (t) => t.status !== 'done' && !t.recurrence && (t.status === 'doing' || !!(t.due_date && t.due_date <= ymd(new Date())));
+let winT = 0, winHot = false;
+// Vale a última tarefa de Hoje. Se Hoje já estava vazio, uma tarefa sem prazo também comemora, mas só uma vez por dia.
+function dayWin(hot) {
+  winHot = winHot || hot;
+  clearTimeout(winT);
+  winT = setTimeout(() => {
+    const day = ymd(new Date()), was = winHot, seen = (() => { try { return localStorage.getItem('taskhub:win') === day; } catch (e) { return false; } })();
+    winHot = false;
+    if (activeTasks().some(inToday) || !doneToday() || (!was && seen)) return;
+    lsSet('taskhub:win', day);
+    winShow();
+  }, 90); // espera a tela mudar (e o lote terminar)
+}
+function winShow() {
+  announce('Tudo feito por hoje');
+  spinLogo();
+  if (motionOff()) return;
+  // Na Visão geral o símbolo grande já está em Hoje; fora dela, no celular ou com uma janela aberta, aparece no centro.
+  const big = document.querySelector('.td-done .sym'), r = big && big.getBoundingClientRect();
+  if (r && r.top > 40 && r.bottom < window.innerHeight - 60 && !modalOpen()) return;
+  if (!calMob() && !modalOpen()) return;
+  document.querySelectorAll('.win').forEach((n) => n.remove());
+  const el = document.createElement('div');
+  el.className = 'win'; el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = `<div>${sym('burst')}<b>Tudo feito por hoje</b></div>`;
+  document.body.appendChild(el);
+  setTimeout(() => el.classList.add('out'), 1700);
+  setTimeout(() => el.remove(), 2100);
 }
 
 /* ---------- abertura: primeira vez no dia, ao carregar o app ---------- */

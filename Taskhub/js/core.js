@@ -3,7 +3,7 @@
    Utilidades, estado, persistência, desfazer e ações de domínio. */
 'use strict';
 
-const VERSION = 'v69'; // mesmo número do CACHE no sw.js
+const VERSION = 'v70'; // mesmo número do CACHE no sw.js
 const CFG = window.TASKHUB_CONFIG || {};
 const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -499,6 +499,7 @@ function updateTask(t, patch) {
 function setStatus(t, status) {
   if (t.status === status) return;
   if (status !== 'doing' && t.timer_started_at) stopTimer(t, true);
+  if (status === 'done') dayWin(inToday(t)); // por qualquer caminho: lista, painel, quadro, revisão, lote
   updateTask(t, { status, completed_at: status === 'done' ? nowISO() : null });
   logActivity(status, taskMsg(t), t.project_id, t.id);
 }

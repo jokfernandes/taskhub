@@ -473,39 +473,6 @@ function financeView() {
   return `<div class="page-head"><div><h1>Finanças</h1><p class="sub">Contas, cartões, dívidas e o que você tem a receber.</p></div><div class="fin-head-tools">${tab === 'month' || tab === 'cards' || tab === 'plan' ? finMonthNav() : ''}${finEye()}</div></div>
       ${finTabs()}${body}`;
 }
-// Planejamento: tabela mês a mês com entradas, contas, cartões, dívidas e saldo
-function finPlanner() {
-  const months = Array.from({ length: 12 }, (_, i) => addMonths(S.finMonth, i));
-  const cols = months.map((m) => { const es = finEntries(m).filter((e) => !e.overdue); return { m, es, T: finTotals(es) }; });
-  const items = [], seen = new Set();
-  cols.forEach((c) => c.es.forEach((e) => { if (!seen.has(e.it.id)) { seen.add(e.it.id); items.push(e.it); } }));
-  const val = (c, id) => c.es.filter((e) => e.it.id === id).reduce((n, e) => n + e.amount + (e.carry || 0), 0);
-  const cell = (v, cls = '') => `<td class="${cls}${v ? '' : ' zero'}">${v ? money(v) : '—'}</td>`;
-  const group = (kinds, title) => {
-    const list = items.filter((it) => kinds.includes(it.kind)).sort((a, b) => (a.due_day || 0) - (b.due_day || 0));
-    if (!list.length) return '';
-    return `<tr class="pl-group"><th scope="rowgroup" colspan="${cols.length + 1}">${title}</th></tr>${list.map((it) => `<tr><th scope="row"><span class="fin-ico" style="--c:${FIN[it.kind].col}">${icon(FIN[it.kind].ico, 13)}</span>${esc(it.name)}</th>${cols.map((c) => cell(val(c, it.id))).join('')}</tr>`).join('')}`;
-  };
-  let acc = S.finItems.filter((i) => i.kind === 'account').reduce((n, i) => n + (Number(i.amount) || 0), 0);
-  const accRow = cols.map((c) => { acc += c.T.inn - c.T.out; return acc; });
-  return `<div class="pl-head"><button type="button" class="btn sm" data-action="fin-tab" data-value="month">${icon('chevL', 15)}Voltar ao mês</button><p class="sub">12 meses a partir de ${esc(monthLabel(S.finMonth))}. Toque em um mês para abri-lo.</p></div>
-      <div class="pl-wrap" tabindex="0" role="region" aria-label="Planejamento mês a mês"><table class="pl">
-        <thead><tr><th scope="col">Item</th>${cols.map((c) => `<th scope="col"><button type="button" class="pl-m" data-action="fin-open-plan" data-month="${c.m}">${esc(monthLabel(c.m, true))}</button></th>`).join('')}</tr></thead>
-        <tbody>
-          ${group(['receivable'], 'Entradas')}
-          ${group(['bill'], 'Contas')}
-          ${group(['card'], 'Cartões')}
-          ${group(['debt'], 'Dívidas')}
-        </tbody>
-        <tfoot>
-          <tr><th scope="row">Entradas</th>${cols.map((c) => cell(c.T.inn, 'in')).join('')}</tr>
-          <tr><th scope="row">Saídas</th>${cols.map((c) => cell(c.T.out)).join('')}</tr>
-          <tr class="pl-res"><th scope="row">Resultado do mês</th>${cols.map((c) => { const v = c.T.inn - c.T.out; return `<td class="${v < 0 ? 'neg' : 'pos'}">${money(v)}</td>`; }).join('')}</tr>
-          <tr class="pl-acc"><th scope="row">Saldo previsto</th>${accRow.map((v) => `<td class="${v < 0 ? 'neg' : ''}">${money(v)}</td>`).join('')}</tr>
-        </tfoot>
-      </table></div>`;
-}
-
 /* ---------- detalhe de cartão / a receber (rota #/financas/item/:id) ---------- */
 function finBack(it) {
   return `<div class="fin-bar-top"><a class="fin-back" href="#/financas">${icon('chevL', 16)}Finanças</a><span class="fin-head-tools">${finEye()}<button type="button" class="btn sm" data-action="fin-edit" data-id="${it.id}">${icon('edit', 15)}Editar cadastro</button></span></div>`;

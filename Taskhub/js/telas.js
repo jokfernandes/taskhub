@@ -91,7 +91,7 @@ function todayBlock(all, doing) {
   return `<section class="today" aria-label="Hoje">
       <h2 class="section-title">Hoje<span class="today-count" title="Tarefas concluídas hoje">${icon('check', 13)}${doneToday()} hoje</span></h2>
       ${empty ? '' : `<div class="td-grid ${focus ? '' : 'no-focus'} ${lists ? '' : 'solo'}">${focus ? `<div class="td-focus">${doingCard(focus)}</div>` : ''}${lists ? `<div class="td-lists">${lists}</div>` : ''}</div>`}
-      ${empty ? '<div class="empty sm"><p>Nada atrasado, vencendo hoje ou em andamento.</p></div>' : ''}
+      ${empty ? (doneToday() ? `<div class="empty sm td-done">${sym('')}<h3>Tudo feito por hoje</h3><p>${plural(doneToday(), 'tarefa concluída', 'tarefas concluídas')}.</p></div>` : '<div class="empty sm"><p>Nada atrasado, vencendo hoje ou em andamento.</p></div>') : ''}
     </section>`;
 }
 // Visão geral: só contas a pagar que vencem de hoje até 7 dias (sem atrasadas e sem valores a receber)

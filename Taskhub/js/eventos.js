@@ -21,8 +21,6 @@ function toggleTask(id, row) {
   const go = () => {
     const finishing = t.status !== 'done';
     const prev = { status: t.status, completed_at: t.completed_at };
-    const today = ymd(new Date()), forToday = (x) => x.status === 'doing' || (x.due_date && x.due_date <= today);
-    const wasToday = finishing && forToday(t);
     if (finishing) {
       S.justDone = t.id; setTimeout(() => { S.justDone = null; }, 800);
       try { if (navigator.vibrate && !reduceMotion()) navigator.vibrate(12); } catch (err) {}
@@ -30,7 +28,6 @@ function toggleTask(id, row) {
     setStatus(t, finishing ? 'done' : 'todo');
     afterTaskChange(id);
     if (!finishing) return;
-    if (wasToday && !activeTasks().some((x) => x.status !== 'done' && !x.recurrence && forToday(x))) setTimeout(spinLogo, 60);
     // Concluir sem querer (toque ou swipe) tem volta rápida pelo aviso.
     const act = S.activity[0] && S.activity[0].task_id === t.id && S.activity[0].type === 'done' ? S.activity[0] : null;
     if (lastDoneUndo) lastDoneUndo.finish(false);
