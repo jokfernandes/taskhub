@@ -263,7 +263,7 @@ document.addEventListener('keydown', (e) => {
 let sw = null, lastSwipe = 0;
 document.addEventListener('touchstart', (e) => {
   const row = e.target.closest && e.target.closest('.task[data-card]');
-  if (!row || e.touches.length !== 1 || e.target.closest('button:not(.t-link), input, select, a')) { sw = null; return; }
+  if (!row || S.sel || e.touches.length !== 1 || e.target.closest('button:not(.t-link), input, select, a')) { sw = null; return; }
   sw = { row, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, lock: false };
 }, { passive: true });
 document.addEventListener('touchmove', (e) => {

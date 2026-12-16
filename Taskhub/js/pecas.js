@@ -5,10 +5,14 @@
 const labelTag = (l) => `<span class="label">#${esc(l)}</span>`;
 // Prioridade: alta e muito alta em texto com bolinha; as outras, só a bolinha. Nunca as duas na mesma linha.
 const prioMark = (t) => (t.priority >= 4 ? prioTag(t.priority) : `<i class="pdot p${t.priority}" role="img" aria-label="Prioridade ${PRIO[t.priority].toLowerCase()}" title="Prioridade ${PRIO[t.priority].toLowerCase()}"></i>`);
+// Em modo de seleção, o círculo de concluir vira caixa de marcar.
+const checkBtn = (t) => (S.sel && S.route.view === 'project'
+  ? `<button type="button" class="check sel-box ${S.sel.has(t.id) ? 'on' : ''}" data-action="sel-one" data-id="${t.id}" role="checkbox" aria-checked="${S.sel.has(t.id)}" aria-label="Selecionar ${esc(t.title)}">${icon('check', 14)}</button>`
+  : `<button class="check" data-action="toggle-task" data-id="${t.id}" aria-label="${t.status === 'done' ? 'Reabrir' : 'Concluir'} tarefa">${icon('check', 14)}</button>`);
 function taskRow(t, mode) {
   const due = dueInfo(t);
   return `<div class="task ${t.status === 'done' ? 'done' : ''} ${S.justDone === t.id ? 'just' : ''}" ${dragAttr()} data-card="${t.id}" data-action="open-task" data-id="${t.id}">
-      <button class="check" data-action="toggle-task" data-id="${t.id}" aria-label="${t.status === 'done' ? 'Reabrir' : 'Concluir'} tarefa">${icon('check', 14)}</button>
+      ${checkBtn(t)}
       ${mode === 'proj' || mode === 'today' ? `<span title="${esc((getProject(t.project_id) || {}).name || '')}">${getProject(t.project_id) ? pmark(getProject(t.project_id)) : ''}</span>` : ''}
       <span class="t-title"><button type="button" class="t-link" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></span>
       <span class="t-meta">
@@ -40,7 +44,7 @@ function taskCard(t) {
   const due = dueInfo(t);
   return `<div class="card-t ${t.status === 'done' ? 'done' : ''} ${JUST.card === t.id ? 'moved' : ''}" ${dragAttr()} data-card="${t.id}" data-action="open-task" data-id="${t.id}">
       ${t.labels.length ? `<div class="row0">${t.labels.map(labelTag).join('')}</div>` : ''}
-      <div class="row1"><button type="button" class="name" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></div>
+      <div class="row1">${S.sel ? checkBtn(t) : ''}<button type="button" class="name" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></div>
       ${clStats(t).total ? `<div class="cl-progress"><i style="width:${Math.round((clStats(t).done / clStats(t).total) * 100)}%"></i></div>` : ''}
       <div class="row2">
         ${prioMark(t)}

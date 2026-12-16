@@ -635,6 +635,7 @@ window.addEventListener('hashchange', () => {
   S.route = parseRoute();
   S.sidebarOpen = false;
   S.homeEdit = false;
+  S.sel = null; S.bulkPop = null;
   if (!(prev.view === 'project' && S.route.view === 'project' && prev.id === S.route.id)) {
     S.filters = { q: '', priority: 'all', label: 'all', ms: 'all', due: 'all' };
     S.boardDoneAll = false;
@@ -669,21 +670,24 @@ document.addEventListener('visibilitychange', async () => {
   if (document.hidden) return;
   forgotAt = 0;
   tick();
-  if (overlay.firstElementChild || dragId) return;
+  if (modalOpen() || dragId || (sideOpen() && typingNow())) return;
   if (S.loadError) { retryLoad(); return; }
   if (Store.mode === 'cloud' && S.user && Date.now() - lastSync > 15000) await loadData();
   runRecurrences();
   render();
+  syncDrawer();
 });
+// Depois de recarregar: o painel ao lado acompanha (ou fecha, se a tarefa sumiu).
+function syncDrawer() { if (!drawerId) return; if (getTask(drawerId)) refreshDrawer(); else closeOverlay(); }
 // Só recarrega quando não há nada em curso (janela aberta, arrasto, "Desfazer" ou envio pendente).
-const busy = () => !!(overlay.firstElementChild || dragId || pendingUndo.size || Store.pending() || S.homeEdit || reorderMode);
+const busy = () => !!(modalOpen() || (sideOpen() && (typingNow() || DPOP || S.timeEdit)) || S.sel || dragId || pendingUndo.size || Store.pending() || S.homeEdit || reorderMode);
 let refreshing = false;
 async function refreshData() {
   if (refreshing || document.hidden || busy() || Store.mode !== 'cloud' || !S.user) return;
   refreshing = true;
   try {
     await loadData(); // confere o servidor antes de gerar recorrências
-    if (!overlay.firstElementChild && !dragId) { runRecurrences(); render(); }
+    if (!modalOpen() && !dragId) { runRecurrences(); render(); syncDrawer(); }
   } finally { refreshing = false; }
 }
 // Alternar entre janelas não muda a visibilidade: atualiza também ao focar.

@@ -3,7 +3,7 @@
    Utilidades, estado, persistência, desfazer e ações de domínio. */
 'use strict';
 
-const VERSION = 'v63'; // mesmo número do CACHE no sw.js
+const VERSION = 'v64'; // mesmo número do CACHE no sw.js
 const CFG = window.TASKHUB_CONFIG || {};
 const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -99,6 +99,7 @@ const icons = {
   layers: '<path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/>',
   image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/>',
   grip: '<g fill="currentColor" stroke="none"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></g>',
+  flag: '<path d="M6 21V4M6 5h11l-2.5 4L17 13H6"/>',
   updown: '<path d="M8 20V5M8 5 4.5 8.5M8 5l3.5 3.5M16 4v15M16 19l-3.5-3.5M16 19l3.5-3.5"/>'
 };
 const icon = (n, s = 18) =>
@@ -530,7 +531,7 @@ function moveTask(id, status, beforeId) {
 
 // Muda a tarefa de projeto: número novo no destino, sem marco; o histórico dela vai junto.
 let moveQueue = Promise.resolve(); // grava na ordem, mesmo se "Desfazer" vier antes de a rede responder
-function moveToProject(t, projectId) {
+function moveToProject(t, projectId, quiet) {
   const to = getProject(projectId);
   if (!to || to.id === t.project_id) return;
   const prev = { project_id: t.project_id, number: t.number, milestone_id: t.milestone_id, position: t.position };
@@ -546,6 +547,10 @@ function moveToProject(t, projectId) {
       .catch((e) => { console.error(e); toast('Não salvou o histórico. Confira a conexão.', 'error'); });
   };
   place({ project_id: to.id, number: t.recurrence ? t.number : to.task_counter, milestone_id: null, position: Date.now() }, t.recurrence ? null : persist('projects', to));
+  if (quiet) {
+    logActivity('moved', `${t.title} para ${to.name}`, to.id, t.id);
+    return () => { if (getTask(t.id) === t && t.project_id === to.id && getProject(prev.project_id)) place(prev); };
+  }
   undoable(`Movida para ${to.name.length > 22 ? `${to.name.slice(0, 21).trim()}…` : to.name}`, () => {
     if (getTask(t.id) !== t || t.project_id !== to.id || !getProject(prev.project_id)) return;
     place({ ...prev, milestone_id: S.milestones.some((m) => m.id === prev.milestone_id) ? prev.milestone_id : null });

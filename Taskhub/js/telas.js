@@ -343,6 +343,7 @@ function projectView(p) {
       ${tab !== 'activity' ? milestonesBlock(p) : ''}
       <div class="toolbar">
         <div class="segmented">${tabLink('list', 'Lista', 'list')}${tabLink('board', 'Quadro', 'board')}${tabLink('activity', 'Atividade', 'activity')}</div>
+        ${tab !== 'activity' && ts.length ? `<button type="button" class="btn sel-btn ${S.sel ? 'on' : ''}" data-action="sel-toggle" aria-pressed="${!!S.sel}">${icon('listcheck', 15)}<span>${S.sel ? 'Cancelar seleção' : 'Selecionar'}</span></button>` : ''}
         ${tab !== 'activity' ? `<button type="button" class="btn filter-btn" data-action="toggle-filters" aria-expanded="${S.filtersOpen}">${icon('sliders', 15)}Filtrar${filtersActive() ? '<i class="fdot" aria-label="filtros ativos"></i>' : ''}</button><div class="tools ${S.filtersOpen ? 'open' : ''}">
           <label class="search">${icon('search', 15)}<input id="search" data-filter="q" placeholder="Buscar tarefa" value="${esc(S.filters.q)}" aria-label="Buscar tarefas"></label>
           ${tab === 'list' ? `<select class="select" data-filter="sort" aria-label="Ordenar por">${Object.keys(SORTS).map((k) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>Ordenar: ${SORTS[k].toLowerCase()}</option>`).join('')}</select>` : ''}
@@ -542,7 +543,7 @@ function render() {
   const F = flipCapture();
   blurIn(app); app.innerHTML = `<div class="shell"><button type="button" class="skip-link" data-action="skip-main">Pular para o conteúdo</button>${sidebar()}<main class="main${S.route.view === 'refs' ? ' canvas' : ''}" id="main" tabindex="-1">
       <header class="topbar">${sym('logo-img')}<span class="tb-title">${esc(title)}</span><button type="button" class="icon-btn tb-search" data-action="search" aria-label="Buscar em tarefas e finanças">${icon('search', 19)}</button></header>
-      <div class="view">${view}</div></main>${tabbar()}${fabBtn()}${islandHTML()}</div>`;
+      <div class="view">${view}</div></main>${tabbar()}${fabBtn()}${islandHTML()}${bulkBar()}</div>`;
 
   updFab();
   fitHeat();
@@ -552,6 +553,7 @@ function render() {
   countUp();
   segPills();
   flipPlay(F);
+  markOpen();
   mbWaveAfterRender();
   if (S.route.view === 'refs') mbAfterRender();
   if (keep) {
@@ -643,9 +645,11 @@ function refresh() {
   fitLists();
   countUp();
   flipPlay(F);
+  markOpen();
+  selPaint();
 }
 function renderTasksArea() {
   const p = getProject(S.route.id);
   const el = document.getElementById('tasks-area');
-  if (p && el) { blurIn(el); el.innerHTML = tasksArea(p); }
+  if (p && el) { blurIn(el); el.innerHTML = tasksArea(p); segPills(el); markOpen(); selPaint(); }
 }

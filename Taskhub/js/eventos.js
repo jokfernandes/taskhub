@@ -9,6 +9,7 @@ function addLabel(t, raw) {
 }
 function afterTaskChange(id) {
   refresh();
+  markOpen();
   if (drawerId && (!id || drawerId === id)) refreshDrawer();
 }
 const reduceMotion = () => motionOff();
@@ -58,8 +59,10 @@ document.addEventListener('click', (e) => {
     setDrawerMenu(false);
     if (e.target.matches('[data-action="close-overlay-bg"]')) return; // o primeiro toque fora só fecha o menu
   }
+  if (e.target.closest('.desc-view a')) return; // link dentro da descrição: abre o link, não o campo
   const el = e.target.closest('[data-action]');
   if (!el) return;
+  if (selClick(e, el)) return;
   if (el.closest('.sheet') && !['appearance', 'new-project', 'quick-due', 'sheet-recurring'].includes(el.dataset.action)) closeOverlay();
   const a = el.dataset.action;
   const id = el.dataset.id;
@@ -440,7 +443,25 @@ document.addEventListener('click', (e) => {
     }
     case 'remove-label': {
       const t = getTask(drawerId);
-      if (t) { updateTask(t, { labels: t.labels.filter((l) => l !== el.dataset.value) }); afterTaskChange(t.id); }
+      if (t) { updateTask(t, { labels: t.labels.filter((l) => l !== el.dataset.value) }); afterTaskChange(t.id); const i = document.getElementById('d-label'); if (i) i.focus(); }
+      break;
+    }
+    case 'add-label': { const t = getTask(drawerId); if (t) { addLabel(t, el.dataset.value); afterTaskChange(t.id); const i = document.getElementById('d-label'); if (i) i.focus(); } break; }
+    case 'set-ms': { DPOP = null; const t = getTask(drawerId); if (t) { updateTask(t, { milestone_id: el.dataset.value || null }); afterTaskChange(t.id); } break; }
+    case 'desc-edit': editDesc(); break;
+    case 'd-step': stepTask(Number(el.dataset.value)); break;
+    case 'd-done': { const b = overlay.querySelector('.drawer'); toggleTask(drawerId, null); if (b) { const n = overlay.querySelector('[data-action="d-done"]'); if (n) n.focus(); } break; }
+    case 'd-focus': {
+      const t = getTask(drawerId);
+      if (!t) break;
+      if (PM.running && PM.taskId === t.id) pomoPause();
+      else {
+        if (t.timer_started_at) stopTimer(t, true); // um relógio por vez: o foco soma o tempo no fim
+        if (PM.mode !== 'focus' || PM.taskId !== t.id) pomoSetMode('focus');
+        PM.taskId = t.id; pomoStart();
+        if (t.status === 'todo') setStatus(t, 'doing');
+      }
+      afterTaskChange(t.id);
       break;
     }
     case 'ref-new': refDialog(null, el.dataset.value, S.route.ref || ''); break;
@@ -679,6 +700,7 @@ document.addEventListener('input', (e) => {
   descSave = () => { descSave = null; if (getTask(t.id) === t && t.description !== el.value) updateTask(t, { description: el.value }); };
   descTimer = setTimeout(flushDesc, 1000);
 });
+document.addEventListener('input', (e) => { if (e.target.id === 'd-desc') growDesc(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushDesc(); });
 window.addEventListener('pagehide', flushDesc);
 document.addEventListener('change', (e) => {
@@ -735,8 +757,6 @@ document.addEventListener('change', (e) => {
     updateTask(t, { due_date: el.value || null }); afterTaskChange(t.id);
   } else if (el.id === 'd-next') {
     if (el.value) { updateTask(t, { recur_next: el.value }); runRecurrences(); afterTaskChange(t.id); }
-  } else if (el.id === 'd-ms') {
-    updateTask(t, { milestone_id: el.value || null }); render();
   } else if (el.id === 'd-desc') {
     updateTask(t, { description: el.value });
   }
@@ -781,7 +801,7 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'd-done') { e.preventDefault(); saveDoneInput(e.target); return; }
-  if (e.key === 'Tab' && overlay.firstElementChild) {
+  if (e.key === 'Tab' && modalOpen()) {
     const box = overlay.querySelector('.drawer, .dialog, .sheet');
     const f = box ? [...box.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])')].filter((x) => x.offsetParent !== null) : [];
     if (f.length) {
@@ -799,6 +819,17 @@ document.addEventListener('keydown', (e) => {
     else if (!overlay.querySelector('.dialog form, .sheet form')) searchDialog(); // não descarta um formulário aberto
     return;
   }
+  // Menu de propriedade: setas andam pelas opções. Painel ao lado: setas trocam de tarefa.
+  const pop = e.target.closest && e.target.closest('.dpop[role="menu"], .prop.on');
+  if (pop && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    const bs = [...overlay.querySelectorAll('.dpop[role="menu"] button')];
+    if (bs.length) { e.preventDefault(); const i = bs.indexOf(e.target); bs[clamp(i < 0 ? (e.key === 'ArrowDown' ? 0 : bs.length - 1) : i + (e.key === 'ArrowDown' ? 1 : -1), 0, bs.length - 1)].focus(); return; }
+  }
+  if (sideOpen() && !typing && !DPOP && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !(e.target.closest && e.target.closest('[data-cl-grip], .heat, .d-menu, [data-hb-grip]'))) {
+    e.preventDefault(); stepTask(e.key === 'ArrowDown' ? 1 : -1); return;
+  }
+  if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('desc-view')) { e.preventDefault(); editDesc(); return; }
+  if (e.key === 'Escape' && e.target.id === 'd-desc') { e.preventDefault(); e.target.blur(); overlay.querySelector('.drawer').focus(); return; }
   const gs = e.target.closest && e.target.closest('.search-dialog');
   if (gs && ['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) {
     const input = document.getElementById('gs-q'), rows = [...gs.querySelectorAll('.search-row')], i = rows.indexOf(e.target);
@@ -820,6 +851,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (pomoFull) { setPomoFull(false); return; }
     if (overlay.firstElementChild) closeOverlay();
+    else if (S.sel) selStop();
     else if (S.sidebarOpen) { S.sidebarOpen = false; render(); }
     return;
   }
@@ -849,7 +881,7 @@ document.addEventListener('keydown', (e) => {
     openDrawer(e.target.dataset.id);
     return;
   }
-  if (typing || e.metaKey || e.ctrlKey || e.altKey || overlay.firstElementChild || S.loadError) return;
+  if (typing || e.metaKey || e.ctrlKey || e.altKey || modalOpen() || S.loadError) return;
   if (e.key === 'n' || e.key === 'N') {
     e.preventDefault();
     const btn = document.querySelector('[data-action="focus-quick"]');

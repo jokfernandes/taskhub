@@ -80,11 +80,7 @@ function drawerHTML(t) {
           ${t.recur_next && !t.recurrence.paused ? `<button type="button" class="btn gcal" style="margin:8px 0 0" data-action="add-gcal">${icon('calendar', 15)}Adicionar ao Google Agenda (repetindo)</button>` : ''}</div>` : ''}
       ${!tpl && t.status === 'done' ? `<div class="field"><label for="d-done">Concluída em</label>
         <div style="display:flex;gap:8px"><input class="input" type="date" id="d-done" data-task="${t.id}" value="${ymd(new Date(t.completed_at || Date.now()))}" max="${ymd(new Date())}">
-        <button type="button" class="btn" data-action="done-yesterday">Ontem</button></div></div>` : ''}
-      ${!tpl && ms.length ? `<div class="field"><label for="d-ms">Marco</label><select class="select" id="d-ms"><option value="">Nenhum</option>${ms.map((m) => `<option value="${m.id}" ${t.milestone_id === m.id ? 'selected' : ''}>${esc(m.title)}</option>`).join('')}</select></div>` : ''}
-      <div class="field"><span class="lbl">Etiquetas</span>
-        <div class="chips chips-box">${t.labels.map((l) => `<span class="label">${esc(l)}<button type="button" data-action="remove-label" data-value="${esc(l)}" aria-label="Remover ${esc(l)}">${icon('x', 12)}</button></span>`).join('')}
-        <input id="d-label" placeholder="${t.labels.length ? '' : 'Digite e pressione Enter'}" aria-label="Nova etiqueta"></div></div>`;
+        <button type="button" class="btn" data-action="done-yesterday">Ontem</button></div></div>` : ''}`.trim();
   const checklist = `${cl.total ? `<div class="cl-progress ${cl.done === cl.total ? 'full' : ''}"><i style="width:${Math.round((cl.done / cl.total) * 100)}%"></i></div>` : ''}
       <div class="cl">${t.checklist.map((c) => `<div class="cl-item ${c.done ? 'done' : ''}" data-clid="${c.id}">${t.checklist.length > 1 ? `<button type="button" class="cl-grip" data-cl-grip aria-label="Mover etapa: ${esc(c.text)} (setas para cima e para baixo)" title="Arraste para mover">${icon('grip', 16)}</button>` : ''}<button type="button" class="check sm" data-action="cl-toggle" data-value="${c.id}" aria-label="${c.done ? 'Desmarcar' : 'Marcar'} etapa">${icon('check', 11)}</button><span>${esc(c.text)}</span><button type="button" class="icon-btn sm" data-action="cl-remove" data-value="${c.id}" aria-label="Remover etapa">${icon('x', 14)}</button></div>`).join('')}</div>
       <input class="input cl-add" id="d-check" placeholder="Adicionar etapa e Enter" aria-label="Nova etapa">`;
@@ -92,7 +88,7 @@ function drawerHTML(t) {
       <div class="link-add"><input class="input" id="d-link-title" placeholder="Título (opcional)" aria-label="Título do link"><input class="input" id="d-link-url" placeholder="Cole o link e Enter" aria-label="Endereço do link"></div>`;
   return `<aside class="drawer" role="dialog" aria-label="${tpl ? 'Tarefa recorrente' : 'Tarefa'}">
       <div class="drawer-head"><span>${pmark(p)}${esc(p.name)} · ${tpl ? 'Recorrente' : 'Tarefa'}${arch ? ' · Arquivada' : ''}</span>
-        <span><span class="d-menu-wrap"><button type="button" class="icon-btn" data-action="d-menu" aria-label="Mais ações" aria-expanded="false" aria-controls="d-menu">${icon('more', 20)}</button>
+        <span><button type="button" class="icon-btn d-step" data-action="d-step" data-value="-1" aria-label="Tarefa anterior" title="Tarefa anterior (seta para cima)">${icon('up', 18)}</button><button type="button" class="icon-btn d-step" data-action="d-step" data-value="1" aria-label="Próxima tarefa" title="Próxima tarefa (seta para baixo)">${icon('down', 18)}</button><span class="d-menu-wrap"><button type="button" class="icon-btn" data-action="d-menu" aria-label="Mais ações" aria-expanded="false" aria-controls="d-menu">${icon('more', 20)}</button>
           <div class="d-menu" id="d-menu" hidden>
             <div data-pane="main">
               ${!tpl && !arch ? `<button type="button" class="nav-item" data-action="dup-task">${icon('copy', 17)}<span class="grow">Duplicar tarefa</span></button>
@@ -110,17 +106,23 @@ function drawerHTML(t) {
         ${arch ? `<div class="arch-note">${icon('archive', 16)}<span>Este projeto está arquivado.</span><button type="button" class="btn" data-action="restore-project" data-id="${p.id}">Restaurar</button></div>` : ''}
         <input class="title-input" id="d-title" value="${esc(t.title)}" aria-label="Título">
         ${t.recur_source ? `<div class="note">${icon('repeat', 14)}Gerada automaticamente por uma tarefa recorrente</div>` : ''}
-        <textarea class="textarea desc" id="d-desc" placeholder="Adicionar descrição" aria-label="Descrição">${esc(t.description)}</textarea>
+        ${descHTML(t)}
         ${(() => {
           const due = !tpl && dueInfo(t);
           const chip = (k, ic, txt, cls = '') => `<button type="button" class="prop ${cls} ${DPOP === k ? 'on' : ''}" data-action="d-pop" data-value="${k}" aria-expanded="${DPOP === k}" aria-haspopup="true">${ic}${txt}</button>`;
           const pop = DPOP === 'status' && !tpl ? `<div class="dpop" role="menu">${Object.keys(STATUS).map((k) => `<button type="button" role="menuitemradio" aria-checked="${t.status === k}" class="${t.status === k ? 'on' : ''}" data-action="set-status" data-value="${k}"><i class="st-dot st-${k}"></i>${STATUS[k]}</button>`).join('')}</div>`
             : DPOP === 'prio' ? `<div class="dpop" role="menu">${[5, 4, 3, 2, 1].map((n) => `<button type="button" role="menuitemradio" aria-checked="${t.priority === n}" class="${t.priority === n ? 'on' : ''}" data-action="set-priority" data-value="${n}"><i class="pdot p${n}"></i>${n} · ${PRIO[n]}</button>`).join('')}</div>`
+            : DPOP === 'labels' ? `<div class="dpop wide">${t.labels.length ? `<div class="chips">${t.labels.map((l) => `<span class="label">#${esc(l)}<button type="button" data-action="remove-label" data-value="${esc(l)}" aria-label="Remover ${esc(l)}">${icon('x', 12)}</button></span>`).join('')}</div>` : ''}
+                <input class="input" id="d-label" placeholder="Nova etiqueta e Enter" aria-label="Nova etiqueta" autocomplete="off" maxlength="24">
+                ${(() => { const s = labelIdeas(t); return s.length ? `<div class="lb-ideas" role="group" aria-label="Etiquetas usadas">${s.map((l) => `<button type="button" data-action="add-label" data-value="${esc(l)}">#${esc(l)}</button>`).join('')}</div>` : ''; })()}</div>`
+            : DPOP === 'ms' && !tpl ? `<div class="dpop" role="menu">${[{ id: '', title: 'Nenhum' }, ...ms].map((m) => `<button type="button" role="menuitemradio" aria-checked="${(t.milestone_id || '') === m.id}" class="${(t.milestone_id || '') === m.id ? 'on' : ''}" data-action="set-ms" data-value="${m.id}">${esc(m.title)}${m.due_date ? `<small>${shortDate(m.due_date)}</small>` : ''}</button>`).join('')}</div>`
             : DPOP === 'due' && !tpl ? `<div class="dpop wide"><input class="input" type="date" id="d-due" value="${esc(t.due_date || '')}" aria-label="Prazo">${quickDue(t.due_date)}${t.due_date ? `<button type="button" class="btn gcal" data-action="add-gcal">${icon('calendar', 15)}Adicionar ao Google Agenda</button>` : ''}</div>` : '';
-          return `<div class="props" role="group" aria-label="Propriedades">
+ return `<div class="props" role="group" aria-label="Propriedades">
             ${!tpl ? chip('status', `<i class="st-dot st-${t.status}"></i>`, STATUS[t.status]) : ''}
             ${chip('prio', `<i class="pdot p${t.priority}"></i>`, `P${t.priority} · ${PRIO[t.priority]}`)}
             ${!tpl ? chip('due', icon('calendar', 14), due ? due.label : 'Sem prazo', due && due.overdue ? 'late' : '') : ''}
+            ${chip('labels', '<span class="hash" aria-hidden="true">#</span>', t.labels.length ? `${esc(t.labels[0])}${t.labels.length > 1 ? ` +${t.labels.length - 1}` : ''}` : 'Etiqueta', t.labels.length ? '' : 'none')}
+            ${!tpl && ms.length ? (() => { const m = ms.find((x) => x.id === t.milestone_id); return chip('ms', icon('flag', 14), m ? esc(m.title.length > 24 ? m.title.slice(0, 23) + '…' : m.title) : 'Marco', m ? '' : 'none'); })() : ''}
           </div>${pop}`;
         })()}
         ${!tpl ? `<div class="timer-box ${run ? 'run' : ''}">
@@ -128,12 +130,14 @@ function drawerHTML(t) {
             ${playBtn(t, 'lg') || ''}
             ${S.timeEdit && !run ? `<div class="time-fix">${hmFields(t.time_spent || 0, 'tf')}<button type="button" class="btn primary sm" data-action="time-save">Salvar</button>${t.time_spent ? '<button type="button" class="btn ghost sm" data-action="reset-time">Zerar</button>' : ''}</div>` : ''}
           </div>` : ''}
-        ${sec('details', 'Detalhes', '', details)}
+        ${details ? sec('details', tpl ? 'Repetição' : 'Conclusão', '', details) : ''}
         ${sec('checklist', 'Checklist', cl.total ? `${cl.done}/${cl.total}` : '', checklist)}
         ${sec('links', 'Links', t.links.length || '', links)}
         ${sec('refs', 'Referências', taskRefs(t).filter(getRef).length || '', refDrawerHTML(t))}
         ${sec('history', 'Histórico', hist.length || '', timeline(hist))}
-      </div></aside>`;
+      </div>
+      ${tpl || arch ? '' : `<div class="drawer-foot"><button type="button" class="btn ${t.status === 'done' ? '' : 'primary'} big" data-action="d-done">${icon(t.status === 'done' ? 'reset' : 'check', 16)}${t.status === 'done' ? 'Reabrir' : 'Concluir'}</button>
+        ${t.status === 'done' ? '' : `<button type="button" class="btn big" data-action="d-focus">${icon(PM.running && PM.taskId === t.id ? 'pause' : 'timer', 16)}${PM.running && PM.taskId === t.id ? `Pausar foco` : `Focar ${PM.cfg.focus} min`}</button>`}</div>`}</aside>`;
 }
 function setDrawerMenu(open, focus) {
   const m = overlay.querySelector('#d-menu');
@@ -147,11 +151,78 @@ document.addEventListener('focusout', (e) => {
   const w = e.target.closest && e.target.closest('.d-menu-wrap');
   if (w && e.relatedTarget && !w.contains(e.relatedTarget)) setDrawerMenu(false);
 });
+// Descrição: em repouso é texto com links clicáveis; ao tocar, vira campo que cresce com o conteúdo.
+const linkify = (s) => esc(s).replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u.replace(/^https?:\/\/(www\.)?/, '').replace(/^(.{44}).+$/, '$1…')}</a>`);
+const descHTML = (t) => (S.descEdit || !String(t.description || '').trim()
+  ? `<textarea class="textarea desc" id="d-desc" rows="1" placeholder="Adicionar descrição" aria-label="Descrição">${esc(t.description)}</textarea>`
+  : `<div class="desc-view" data-action="desc-edit" tabindex="0" role="button" aria-label="Editar descrição">${linkify(t.description)}</div>`);
+function growDesc() {
+  const el = document.getElementById('d-desc');
+  if (!el || (window.CSS && CSS.supports('field-sizing', 'content'))) return;
+  el.style.height = 'auto';
+  el.style.height = el.scrollHeight + 2 + 'px';
+}
+function editDesc() {
+  const t = getTask(drawerId), v = overlay.querySelector('.desc-view');
+  if (!t || !v) return;
+  S.descEdit = true;
+  v.outerHTML = descHTML(t);
+  const el = document.getElementById('d-desc');
+  growDesc(); el.focus(); el.setSelectionRange(el.value.length, el.value.length);
+}
+document.addEventListener('focusout', (e) => {
+  if (e.target.id !== 'd-desc') return;
+  const el = e.target;
+  setTimeout(() => { // espera o clique que tirou o foco terminar
+    const t = getTask(drawerId);
+    S.descEdit = false;
+    if (!t || !el.isConnected || document.activeElement === el) return;
+    flushDesc();
+    if (String(t.description || '').trim()) el.outerHTML = descHTML(t);
+  }, 120);
+});
+// Etiquetas já usadas: primeiro as do projeto, depois as mais comuns.
+function labelIdeas(t) {
+  const n = new Map();
+  S.tasks.forEach((x) => x.labels.forEach((l) => { if (!t.labels.includes(l)) n.set(l, (n.get(l) || 0) + (x.project_id === t.project_id ? 100 : 1)); }));
+  return [...n].sort((a, b) => b[1] - a[1]).slice(0, 8).map((x) => x[0]);
+}
+
+/* painel ao lado (tela larga): a lista continua à vista e clicável */
+const sideOK = () => !!(window.matchMedia && matchMedia('(min-width: 1181px)').matches);
+const sideOpen = () => !!overlay.querySelector('.overlay.side');
+const modalOpen = () => !!overlay.firstElementChild && !sideOpen();
+const typingNow = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
+function markOpen() {
+  document.querySelectorAll('.is-open').forEach((n) => n.classList.remove('is-open'));
+  if (drawerId && sideOpen()) app.querySelectorAll(`.task[data-id="${drawerId}"], .card-t[data-id="${drawerId}"], .dl-item[data-id="${drawerId}"], .cal-it[data-id="${drawerId}"]`).forEach((n) => n.classList.add('is-open'));
+}
+// Sequência visível na tela: é ela que as setas percorrem.
+const openable = () => [...new Set([...app.querySelectorAll('.view .task[data-id], .view .card-t[data-id], .view .dl-item[data-id], .view .dcard[data-id], .view .cal-it[data-kind="task"]')].filter((n) => n.getClientRects().length).map((n) => n.dataset.id))];
+function stepTask(dir) {
+  const ids = openable(), i = ids.indexOf(drawerId), id = i < 0 ? ids[0] : ids[i + dir];
+  if (!id || id === drawerId) return;
+  openDrawer(id);
+  const row = app.querySelector('.is-open');
+  if (row) row.scrollIntoView({ block: 'nearest', behavior: motionOff() ? 'auto' : 'smooth' });
+  announce(getTask(id).title);
+}
 function openDrawer(id) {
   const t = getTask(id);
   if (!t) return;
   drawerId = id; DPOP = null; S.timeEdit = false;
-  blurIn(overlay); overlay.innerHTML = `<div class="overlay" data-action="close-overlay-bg">${drawerHTML(t)}</div>`;
+  S.descEdit = false;
+  const side = sideOK(), again = side && sideOpen();
+  blurIn(overlay);
+  if (again) {
+    const ov = overlay.firstElementChild;
+    ov.innerHTML = drawerHTML(t);
+    ov.querySelector('.drawer').style.animation = 'none';
+    ov.querySelector('.drawer').setAttribute('tabindex', '-1');
+    ov.querySelector('.drawer').focus({ preventScroll: true });
+  } else overlay.innerHTML = `<div class="overlay ${side ? 'side' : ''}" ${side ? '' : 'data-action="close-overlay-bg"'}>${drawerHTML(t)}</div>`;
+  growDesc();
+  markOpen();
   loadHistory('task_id', id).then((ok) => { if (ok && drawerId === id && !overlay.querySelector('.drawer :is(input, textarea):focus')) refreshDrawer(); });
 }
 function refreshDrawer() {
@@ -162,6 +233,8 @@ function refreshDrawer() {
   const top = body ? body.scrollTop : 0;
   blurIn(ov); ov.innerHTML = drawerHTML(t);
   ov.querySelector('.drawer').style.animation = 'none';
+  growDesc();
+  markOpen();
   const nb = ov.querySelector('.drawer-body');
   if (nb) nb.scrollTop = top;
 }
@@ -174,9 +247,11 @@ new MutationObserver(() => {
     returnInfo = l && l.isConnected && l !== document.body ? { el: l, id: l.dataset && l.dataset.id, action: l.dataset && l.dataset.action } : null;
   }
   ovWasOpen = open;
+  const side = sideOpen();
+  if (document.body.classList.contains('has-side') !== side) { document.body.classList.toggle('has-side', side); fitLists(); navPill(); if (!side) markOpen(); }
   const d = overlay.querySelector('[role="dialog"], [role="alertdialog"]');
   if (d && !d.hasAttribute('aria-modal')) {
-    d.setAttribute('aria-modal', 'true');
+    d.setAttribute('aria-modal', String(!side));
     d.setAttribute('tabindex', '-1');
     try { d.focus({ preventScroll: true }); } catch (err) {}
   }
@@ -190,7 +265,7 @@ function restoreFocus() {
   const el = r.el && r.el.isConnected ? r.el : r.action ? [...document.querySelectorAll(r.id ? `[data-action="${r.action}"][data-id="${r.id}"]` : `[data-action="${r.action}"]`)].find(visible) : null;
   if (el && el.focus) { try { el.focus({ preventScroll: true }); } catch (err) {} }
 }
-function closeOverlay() { blurIn(overlay); overlay.innerHTML = ''; drawerId = null; dlgRec = null; setTimeout(restoreFocus, 0); }
+function closeOverlay() { blurIn(overlay); overlay.innerHTML = ''; drawerId = null; dlgRec = null; S.descEdit = false; setTimeout(restoreFocus, 0); }
 
 function projectDialog(p, opts) {
   const emoji = p ? p.emoji : EMOJIS[0];
