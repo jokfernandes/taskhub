@@ -362,19 +362,56 @@ function searchData(query) {
   });
   return { tasks, fin };
 }
+// Comandos da busca. "keys" são palavras extras que também encontram o comando.
+function commands() {
+  const dark = document.documentElement.dataset.theme === 'dark', go = (h) => () => { location.hash = h; };
+  const run = realTasks().find((t) => t.timer_started_at);
+  return [
+    { id: 'new-task', ic: 'plus', label: 'Nova tarefa', sub: 'N', keys: 'criar adicionar', run: () => newTaskSheet() },
+    { id: 'focus', ic: PM.running ? 'pause' : 'timer', label: PM.running ? 'Pausar o Pomodoro' : `Iniciar foco de ${PM.cfg.focus} min`, keys: 'pomodoro timer concentrar', run: () => { if (PM.running) pomoPause(); else { if (PM.mode !== 'focus') pomoSetMode('focus'); pomoStart(); } render(); } },
+    ...(run ? [{ id: 'stop', ic: 'pause', label: 'Pausar o cronômetro', sub: run.title, keys: 'parar tempo', run: () => { stopTimer(run); render(); } }] : []),
+    { id: 'theme', ic: dark ? 'sun' : 'moon', label: dark ? 'Mudar para o tema claro' : 'Mudar para o tema escuro', keys: 'aparencia cor modo', run: () => { setTheme(dark ? 'light' : 'dark'); render(); } },
+    { id: 'home', ic: 'home', label: 'Ir para Visão geral', keys: 'inicio hoje', run: go('#/') },
+    { id: 'cal', ic: 'calendar', label: 'Ir para Calendário', keys: 'semana agenda prazos', run: go('#/calendario') },
+    { id: 'fin', ic: 'wallet', label: 'Ir para Finanças', keys: 'contas dinheiro', run: go('#/financas') },
+    { id: 'pomo', ic: 'timer', label: 'Ir para Pomodoro', keys: 'foco', run: go('#/pomodoro') },
+    { id: 'refs', ic: 'link', label: 'Ir para Referências', keys: 'moodboard quadro links', run: go('#/referencias') },
+    { id: 'review', ic: 'listcheck', label: 'Ir para Revisão semanal', keys: '', run: go('#/revisao') },
+    { id: 'new-project', ic: 'folder', label: 'Novo projeto', keys: 'criar', run: () => projectDialog(null) },
+    { id: 'look', ic: 'palette', label: 'Abrir Aparência', keys: 'tema cores', run: () => appearanceDialog() },
+    { id: 'backup', ic: 'download', label: 'Exportar backup', keys: 'salvar dados', run: () => exportBackup() }
+  ];
+}
+let cmdText = '';
+function runCommand(id) {
+  closeOverlay();
+  if (id === 'create') { newTaskSheet(); const i = document.getElementById('sa-title'); if (i) i.value = cmdText; return; }
+  if (id.startsWith('proj:')) { location.hash = `#/p/${id.slice(5)}`; return; }
+  if (id.startsWith('ref:')) { const n = getRef(id.slice(4)); if (!n) return; mb.sel = { t: 'i', id: n.id }; location.hash = isRefBox(n) ? `#/referencias/${n.id}` : `#/referencias${n.parent_id ? '/' + n.parent_id : ''}`; return; }
+  const c = commands().find((x) => x.id === id);
+  if (c) c.run();
+}
+const cmdRow = (c) => `<li><button type="button" class="search-row cmd" data-action="search-open" data-kind="cmd" data-id="${c.id}"><span class="search-ico">${c.mark || icon(c.ic, 17)}</span><span class="fin-txt"><b>${esc(c.label)}</b>${c.sub && c.sub.length > 1 ? `<small>${esc(c.sub)}</small>` : ''}</span>${c.sub && c.sub.length === 1 ? `<kbd class="kbd">${c.sub}</kbd>` : ''}</button></li>`;
 function searchResults(query) {
-  const r = searchData(query);
-  if (!r) return '<p class="search-hint">Digite para buscar em todos os projetos e em Finanças.</p>';
-  if (!r.tasks.length && !r.fin.length) return '<p class="search-hint">Nada encontrado. Tente outra palavra.</p>';
+  const r = searchData(query), words = fold(query).split(/\s+/).filter(Boolean);
+  cmdText = String(query || '').trim();
+  const block = (title, list) => (list.length ? `<section><h3>${title}</h3><ul>${list.map(cmdRow).join('')}</ul></section>` : '');
+  const proj = (p) => ({ id: `proj:${p.id}`, mark: pmark(p), label: pathName(p), sub: `${projCounts(p.id).total - projCounts(p.id).done} abertas` });
+  if (!r) return block('Ações', commands().filter((c) => !/^Ir para/.test(c.label)).slice(0, 4)) + block('Projetos', liveProjects().slice(0, 5).map(proj)) + block('Ir para', commands().filter((c) => /^Ir para/.test(c.label)));
+  const hit = (s) => words.every((w) => fold(s).includes(w));
+  const cmds = commands().filter((c) => hit(`${c.label} ${c.keys}`)).slice(0, 4), projs = treeLive().filter((p) => hit(pathName(p))).slice(0, 5).map(proj);
+  const refs = S.refs.filter((n) => hit([n.title, n.url, n.note].join(' '))).slice(0, 5).map((n) => ({ id: `ref:${n.id}`, ic: isRefBox(n) ? 'folder' : n.kind === 'text' ? 'edit' : 'link', label: refName(n), sub: refKindLabel(n) }));
+  const create = block('', [{ id: 'create', ic: 'plus', label: `Criar tarefa “${cmdText.length > 60 ? cmdText.slice(0, 59) + '…' : cmdText}”` }]).replace('<h3></h3>', '');
+  if (!r.tasks.length && !r.fin.length && !cmds.length && !projs.length && !refs.length) return `<p class="search-hint">Nada encontrado para “${esc(cmdText)}”.</p>${create}`;
   const row = (kind, id, line, ico, title, sub, done) => `<li><button type="button" class="search-row ${done ? 'done' : ''}" data-action="search-open" data-kind="${kind}" data-id="${id}" data-line="${line}"><span class="search-ico">${ico}</span><span class="fin-txt"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button></li>`;
   const group = (title, items, max, draw) => (items.length ? `<section><h3>${title} <small>${items.length}</small></h3><ul>${items.slice(0, max).map(draw).join('')}</ul>${items.length > max ? `<p class="search-hint">Mais ${items.length - max}. Digite mais para refinar.</p>` : ''}</section>` : '');
-  return group('Tarefas', r.tasks, 20, (t) => { const p = getProject(t.project_id); return row('task', t.id, '', pmark(p), t.title, `${isArchived(p) ? 'Arquivada · ' : ''}${p.name} · ${t.recurrence ? 'Recorrente' : STATUS[t.status]}`, t.status === 'done'); })
-    + group('Finanças', r.fin, 12, (f) => row('fin', f.id, f.line, icon(FIN[f.it.kind].ico, 16), f.title, f.sub));
+  return block('Ações', cmds) + block('Projetos', projs) + group('Tarefas', r.tasks, 20, (t) => { const p = getProject(t.project_id); return row('task', t.id, '', pmark(p), t.title, `${isArchived(p) ? 'Arquivada · ' : ''}${p.name} · ${t.recurrence ? 'Recorrente' : STATUS[t.status]}`, t.status === 'done'); })
+    + group('Finanças', r.fin, 12, (f) => row('fin', f.id, f.line, icon(FIN[f.it.kind].ico, 16), f.title, f.sub)) + block('Referências', refs) + create;
 }
 function searchDialog() {
   blurIn(overlay); drawerId = null; dlgRec = null;
   overlay.innerHTML = `<div class="overlay center search-bg" data-action="close-overlay-bg"><div class="dialog search-dialog" role="dialog" aria-modal="true" aria-label="Busca geral">
-      <div class="search-head"><label class="search">${icon('search', 17)}<input id="gs-q" type="search" placeholder="Buscar tarefa, conta ou pessoa" aria-label="Buscar em tarefas e finanças" autocomplete="off" enterkeyhint="search"></label>
+      <div class="search-head"><label class="search">${icon('search', 17)}<input id="gs-q" type="search" placeholder="Buscar ou fazer algo" aria-label="Buscar tarefas, projetos, contas e comandos" autocomplete="off" enterkeyhint="search"></label>
         <button type="button" class="icon-btn" data-action="close-overlay" aria-label="Fechar busca">${icon('x', 18)}</button></div>
       <div class="search-results" id="gs-results" aria-live="polite">${searchResults('')}</div></div></div>`;
   const i = document.getElementById('gs-q'); if (i) i.focus();

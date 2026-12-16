@@ -62,10 +62,10 @@ const pmark = (p, size) => (p ? (isGroup(p) ? `<span class="pmark fold ${size ||
 const pdot = (p) => (colorOf(p) ? `<i class="pdot" style="background:${colorOf(p)}"></i>` : '');
 const safeUrl = (u) => (/^https?:\/\//i.test(u) ? u : '#');
 const density = () => { try { return localStorage.getItem('taskhub:density') === 'compact' ? 'compact' : 'comfortable'; } catch (e) { return 'comfortable'; } };
-const saveDensity = (v) => { try { localStorage.setItem('taskhub:density', v); } catch (e) {} };
+const saveDensity = (v) => { try { localStorage.setItem('taskhub:density', v); } catch (e) {} prefsSoon(); };
 const applyDensity = () => { document.documentElement.dataset.density = density(); };
 
-function saveSort(v) { S.sort = v; try { localStorage.setItem('taskhub:sort', v); } catch (e) {} }
+function saveSort(v) { S.sort = v; try { localStorage.setItem('taskhub:sort', v); } catch (e) {} prefsSoon(); }
 function taskSorter() {
   if (S.sort === 'due') return (a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999') || b.priority - a.priority;
   if (S.sort === 'created') return (a, b) => b.created_at.localeCompare(a.created_at);
@@ -317,6 +317,8 @@ async function importBackup(file) {
   try { d = JSON.parse(await file.text()); } catch (e) { toast('Arquivo inválido.', 'error'); return; }
   const pick = (k) => (Array.isArray(d[k]) ? d[k].filter((r) => r && r.id).map((r) => { const { user_id, ...row } = r; return row; }) : []);
   const set = { projects: pick('projects'), milestones: pick('milestones'), tasks: pick('tasks'), activity: pick('activity'), water_log: pick('water_log'), finance_items: pick('finance_items'), finance_payments: pick('finance_payments'), finance_lines: pick('finance_lines'), finance_receipts: pick('finance_receipts'), finance_meal: pick('finance_meal'), ref_nodes: pick('ref_nodes'), ref_edges: pick('ref_edges') };
+  if (has14()) { set.pomo_log = pick('pomo_log'); set.project_templates = pick('project_templates'); } // aparência não entra: vale a deste aparelho
+  else set.tasks.forEach((t) => { delete t.due_time; delete t.archived_at; });
   set.projects.sort((a, b) => (a.parent_id ? 1 : 0) - (b.parent_id ? 1 : 0));
   { // pastas antes do que está dentro delas
     const by = new Map(set.ref_nodes.map((n) => [n.id, n])), depth = (n) => { let d = 0; for (let c = n; c && c.parent_id && by.has(c.parent_id) && d < 30; c = by.get(c.parent_id)) d++; return d; };

@@ -120,7 +120,7 @@ function finGlance() {
 const HOME_BLOCKS = [['today', 'Hoje', 12], ['stats', 'Números', 12], ['projects', 'Projetos', 12], ['fin', 'Finanças', 6], ['water', 'Água', 6], ['heat', 'Contribuições', 12], ['deadlines', 'Próximos prazos', 6], ['activity', 'Atividade recente', 6]];
 const SPAN_MIN = 3, SPAN_MAX = 12;
 const homeCfg = () => { try { const v = JSON.parse(localStorage.getItem('taskhub:homecfg') || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
-const saveHomeCfg = (v) => { try { localStorage.setItem('taskhub:homecfg', JSON.stringify(v)); } catch (e) {} };
+const saveHomeCfg = (v) => { try { localStorage.setItem('taskhub:homecfg', JSON.stringify(v)); } catch (e) {} prefsSoon(); };
 const homeOrder = () => { const o = (homeCfg().order || []).filter((k) => HOME_BLOCKS.some((b) => b[0] === k)); return [...o, ...HOME_BLOCKS.map((b) => b[0]).filter((k) => !o.includes(k))]; };
 const homeSpan = (k) => {
   const c = homeCfg(), n = Number((c.span || {})[k]);
@@ -132,7 +132,7 @@ const homeSpan = (k) => {
 };
 const homeHeight = (k) => { const n = Number((homeCfg().height || {})[k]); return n > 0 ? Math.round(n) : 0; };
 const homeHidden = () => { try { const v = JSON.parse(localStorage.getItem('taskhub:home') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
-const saveHomeHidden = (v) => { try { localStorage.setItem('taskhub:home', JSON.stringify(v)); } catch (e) {} };
+const saveHomeHidden = (v) => { try { localStorage.setItem('taskhub:home', JSON.stringify(v)); } catch (e) {} prefsSoon(); };
 // Sobra no fim de uma linha da grade (bloco vazio ou escondido): o último bloco da linha estica e fecha o espaço.
 function homeFill(keys) {
   const out = {}, custom = !!homeCfg().span;
@@ -542,7 +542,7 @@ function render() {
   setDocTitle(baseTitle);
   const F = flipCapture();
   blurIn(app); app.innerHTML = `<div class="shell"><button type="button" class="skip-link" data-action="skip-main">Pular para o conteúdo</button>${sidebar()}<main class="main${S.route.view === 'refs' ? ' canvas' : ''}" id="main" tabindex="-1">
-      <header class="topbar">${sym('logo-img')}<span class="tb-title">${esc(title)}</span><button type="button" class="icon-btn tb-search" data-action="search" aria-label="Buscar em tarefas e finanças">${icon('search', 19)}</button></header>
+      <header class="topbar">${sym('logo-img')}<span class="tb-title">${esc(title)}</span><button type="button" class="icon-btn tb-search" data-action="search" aria-label="Buscar ou fazer algo">${icon('search', 19)}</button></header>
       <div class="view">${view}</div></main>${tabbar()}${fabBtn()}${islandHTML()}${bulkBar()}</div>`;
 
   updFab();

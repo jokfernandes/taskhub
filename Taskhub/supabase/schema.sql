@@ -40,8 +40,12 @@ create table if not exists public.tasks (
   recur_source uuid,
   links jsonb not null default '[]'::jsonb,
   milestone_id uuid,
-  ref_ids jsonb not null default '[]'::jsonb
+  ref_ids jsonb not null default '[]'::jsonb,
+  due_time text,
+  archived_at timestamptz
 );
+alter table public.tasks add column if not exists due_time text;
+alter table public.tasks add column if not exists archived_at timestamptz;
 
 create table if not exists public.milestones (
   id uuid primary key default gen_random_uuid(),
@@ -161,6 +165,29 @@ create table if not exists public.ref_edges (
 );
 create index if not exists ref_edges_a_idx on public.ref_edges (a);
 create index if not exists ref_edges_b_idx on public.ref_edges (b);
+create table if not exists public.pomo_log (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  day date not null,
+  minutes integer not null default 0,
+  task_id uuid,
+  ended_at timestamptz not null default now()
+);
+create table if not exists public.prefs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  data jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.project_templates (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  name text not null,
+  data jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists pomo_log_day_idx on public.pomo_log (user_id, day);
 create index if not exists finance_meal_item_idx on public.finance_meal (item_id);
 create index if not exists finance_receipts_item_idx on public.finance_receipts (item_id);
 create index if not exists finance_receipts_line_idx on public.finance_receipts (line_id);
@@ -172,7 +199,7 @@ create index if not exists milestones_project_idx on public.milestones (project_
 do $$
 declare t text;
 begin
-  foreach t in array array['projects','tasks','milestones','activity','water_log','finance_items','finance_payments','finance_lines','finance_receipts','finance_meal','ref_nodes','ref_edges'] loop
+  foreach t in array array['projects','tasks','milestones','activity','water_log','finance_items','finance_payments','finance_lines','finance_receipts','finance_meal','ref_nodes','ref_edges','pomo_log','prefs','project_templates'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "%s_own" on public.%I', t, t);
     execute format(

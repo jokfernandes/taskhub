@@ -59,13 +59,34 @@ async function notify(body) {
     else new Notification(APP_NAME, { body });
   } catch (e) {}
 }
+/* histórico: um registro por foco, no banco (ou no navegador, no modo local) */
+const pomoDB = () => Store.mode === 'local' || Store.has('pomo_log');
+function pomoAdd(min, taskId, at) {
+  const day = ymd(at);
+  if (!pomoDB()) { const d = PM.log[day] || { n: 0, min: 0 }; d.n += 1; d.min += min; PM.log[day] = d; return; }
+  const row = { id: uid(), day, minutes: min, task_id: taskId || null, ended_at: at.toISOString() };
+  S.pomo.unshift(row);
+  persist('pomo_log', row);
+}
+// Contagem antiga, que ficava só neste aparelho: vira registros uma única vez.
+function pomoMigrate() {
+  const days = Object.keys(PM.log || {});
+  if (!days.length || !pomoDB()) return;
+  const rows = days.flatMap((day) => { const d = PM.log[day], n = Math.max(1, d.n || 1); return Array.from({ length: n }, (_, i) => ({ id: uid(), day, minutes: Math.round((d.min || 0) / n), task_id: null, ended_at: new Date(`${day}T12:${String(i % 60).padStart(2, '0')}:00`).toISOString() })); });
+  PM.log = {}; savePomo();
+  S.pomo.push(...rows);
+  Store.saveMany('pomo_log', rows).catch((e) => console.error(e));
+}
+function pomoDay(k) {
+  if (!pomoDB()) { const d = PM.log[k] || { n: 0, min: 0 }; return { n: d.n, min: d.min }; }
+  const rows = S.pomo.filter((r) => r.day === k);
+  return { n: rows.length, min: rows.reduce((a, r) => a + (r.minutes || 0), 0) };
+}
 function pomoComplete() {
   const was = PM.mode;
   if (was === 'focus') {
-    const k = ymd(new Date());
-    const day = PM.log[k] || { n: 0, min: 0 };
-    day.n += 1; day.min += PM.cfg.focus;
-    PM.log[k] = day;
+    // Se o app estava fechado quando o tempo acabou, vale a hora em que acabou.
+    pomoAdd(PM.cfg.focus, PM.taskId, new Date(Math.min(Date.now(), PM.endsAt || Date.now())));
     PM.cycle += 1;
     const t = PM.taskId && getTask(PM.taskId);
     if (t && !t.timer_started_at && !inArchive(t)) updateTask(t, { time_spent: (t.time_spent || 0) + PM.cfg.focus * 60 });
@@ -107,19 +128,53 @@ function pomoFullView() {
       <button class="btn primary big" data-action="pomo-toggle">${icon(PM.running ? 'pause' : 'play', 16)}${label}</button>
     </div>`;
 }
+const minLabel = (m) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}min` : ''}` : `${m} min`);
+function pomoSide(num) {
+  const today = startOfDay(new Date()), days = Array.from({ length: 7 }, (_, i) => { const d = addDays(today, i - 6); return { d, ...pomoDay(ymd(d)) }; });
+  const max = Math.max(1, ...days.map((x) => x.min)), top = Math.max(...days.map((x) => x.min)), sum = days.reduce((n, x) => n + x.min, 0), t = days[6];
+  const from = ymd(days[0].d), by = new Map();
+  if (pomoDB()) S.pomo.forEach((r) => { if (r.day >= from && r.task_id && getTask(r.task_id)) by.set(r.task_id, (by.get(r.task_id) || 0) + (r.minutes || 0)); });
+  const list = [...by].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  return `<section class="card pomo-side">
+      <h2>Últimos 7 dias<button type="button" class="icon-btn sm ${S.pomoCfg ? 'on' : ''}" data-action="pomo-cfg" aria-expanded="${!!S.pomoCfg}" aria-label="Ajustar durações" title="Ajustar durações">${icon('sliders', 16)}</button></h2>
+      ${S.pomoCfg ? `<div class="pomo-cfg"><div class="cfg">
+          ${num('pc-focus', PM.cfg.focus, 'Foco (min)')}${num('pc-short', PM.cfg.short, 'Pausa curta (min)')}
+          ${num('pc-long', PM.cfg.long, 'Pausa longa (min)')}${num('pc-every', PM.cfg.every, 'Focos até a pausa longa')}
+        </div>
+        <label class="check-line"><input type="checkbox" data-pomo="auto" ${PM.cfg.auto ? 'checked' : ''}>Iniciar o próximo bloco automaticamente</label></div>` : ''}
+      <div class="pomo-sum"><div><b>${minLabel(t.min)}</b><span>hoje, ${plural(t.n, 'foco', 'focos')}</span></div><div><b>${minLabel(sum)}</b><span>em 7 dias</span></div></div>
+      <div class="rv-bars" role="img" aria-label="Minutos de foco por dia: ${days.map((x) => `${x.d.toLocaleDateString('pt-BR', { weekday: 'long' })} ${x.min}`).join(', ')}">${days.map((x) => `<div class="rv-day ${top && x.min === top ? 'best' : ''}" title="${plural(x.n, 'foco', 'focos')}"><b>${x.min || ''}</b><i style="height:${Math.max(4, Math.round((x.min / max) * 100))}%"></i><span>${x.d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')}</span></div>`).join('')}</div>
+      ${list.length ? `<ul class="pomo-tasks">${list.map(([id, m]) => { const k = getTask(id); return `<li>${pmark(getProject(k.project_id))}<button type="button" class="t-link" data-action="open-task" data-id="${id}">${esc(k.title)}</button><span>${minLabel(m)}</span></li>`; }).join('')}</ul>` : `<p class="pomo-note">${sum ? 'Escolha uma tarefa em foco para ver o tempo de cada uma aqui.' : 'Seus focos aparecem aqui, dia a dia.'}</p>`}
+      ${pomoDB() ? '' : '<p class="pomo-note">Guardado só neste aparelho. Rode o migracao-v14.sql no Supabase para ver em todos.</p>'}
+    </section>`;
+}
+// Tarefa em foco: busca, com as de hoje primeiro
+function pomoPickList(q) {
+  const today = ymd(new Date()), words = fold(q).split(/\s+/).filter(Boolean);
+  const all = activeTasks().filter((t) => t.status !== 'done' && words.every((w) => fold(`${t.title} ${(getProject(t.project_id) || {}).name || ''}`).includes(w)))
+    .sort((a, b) => b.priority - a.priority || String(b.updated_at).localeCompare(String(a.updated_at)));
+  const isToday = (t) => t.status === 'doing' || (t.due_date && t.due_date <= today);
+  const row = (t) => `<button type="button" data-action="pomo-pick" data-value="${t.id}">${pmark(getProject(t.project_id))}<span>${esc(t.title)}</span>${t.id === PM.taskId ? icon('check', 15) : ''}</button>`;
+  const a = all.filter(isToday).slice(0, 8), b = all.filter((t) => !isToday(t)).slice(0, words.length ? 12 : 6);
+  return `${a.length ? `<h3>Hoje</h3>${a.map(row).join('')}` : ''}${b.length ? `<h3>${a.length ? 'Outras' : 'Tarefas abertas'}</h3>${b.map(row).join('')}` : ''}` || '<p>Nenhuma tarefa encontrada.</p>';
+}
+function pomoPickHTML() {
+  const t = PM.taskId && getTask(PM.taskId);
+  return `<div class="pk"><span class="lbl" id="pk-lbl">Tarefa em foco</span>
+      <div class="pk-cur"><button type="button" class="pk-btn" id="pomo-pick-btn" data-action="pomo-pick-open" aria-expanded="${!!S.pomoPick}" aria-labelledby="pk-lbl pomo-pick-btn">${t ? `${pmark(getProject(t.project_id))}<span>${esc(t.title)}</span>` : `${icon('search', 16)}<span>Escolher tarefa</span>`}</button>${t ? `<button type="button" class="icon-btn sm" data-action="pomo-pick" data-value="" aria-label="Tirar a tarefa do foco" title="Tirar a tarefa do foco">${icon('x', 15)}</button>` : ''}</div>
+      ${S.pomoPick ? `<div class="pk-pop"><label class="search">${icon('search', 15)}<input id="pomo-q" placeholder="Buscar tarefa ou projeto" aria-label="Buscar tarefa ou projeto" autocomplete="off"></label><div class="pk-res" id="pomo-res">${pomoPickList('')}</div></div>` : ''}</div>`;
+}
 function pomodoroView() {
   const total = pomoTotal(), left = pomoLeft();
   const C = 2 * Math.PI * 104;
-  const day = PM.log[ymd(new Date())] || { n: 0, min: 0 };
   const every = PM.cfg.every;
   const filled = PM.cycle % every || (PM.mode === 'long' ? every : 0);
-  const open = activeTasks().filter((t) => t.status !== 'done').sort((a, b) => a.project_id.localeCompare(b.project_id) || a.number - b.number);
   const label = PM.running ? 'Pausar' : left < total ? 'Continuar' : 'Iniciar';
   const num = (id, v, lbl) => `<div class="field"><label for="${id}">${lbl}</label><input class="input" type="number" id="${id}" data-pomo="${id.replace('pc-', '')}" min="1" max="180" value="${v}"></div>`;
   return `
       <div class="page-head"><div><h1>Pomodoro</h1><p class="sub">Blocos de foco com pausas curtas. O tempo de foco pode ser somado a uma tarefa.</p></div></div>
       <div class="pomo">
-        <section class="card pomo-main">${sym('pomo-mark', `transform:rotate(${MARK.a.toFixed(1)}deg)`)}
+        <section class="card pomo-main"><span class="pomo-mark-box" aria-hidden="true">${sym('pomo-mark', `transform:rotate(${MARK.a.toFixed(1)}deg)`)}</span>
           <div class="segmented">${['focus', 'short', 'long'].map((m) => `<button type="button" class="${PM.mode === m ? 'on' : ''}" data-action="pomo-mode" data-value="${m}">${MODE_LABEL[m]}</button>`).join('')}</div>
           <div class="ring ${PM.mode === 'focus' ? '' : 'break'}">
             <svg viewBox="0 0 240 240" aria-hidden="true"><circle class="bg" cx="120" cy="120" r="104" fill="none" stroke-width="12"/><circle class="fg" id="pomo-fg" cx="120" cy="120" r="104" fill="none" stroke-width="12" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${(C * (1 - left / total)).toFixed(2)}"/></svg>
@@ -132,21 +187,9 @@ function pomodoroView() {
             <button class="round-btn" data-action="pomo-skip" aria-label="Pular">${icon('skip', 18)}</button>
             <button class="round-btn" data-action="pomo-full" aria-label="Tela cheia">${icon('expand', 18)}</button>
           </div>
-          <div class="field"><label for="pomo-task">Tarefa em foco</label>
-            <select class="select" id="pomo-task"><option value="">Nenhuma</option>
-              ${open.map((t) => { const p = getProject(t.project_id); return `<option value="${t.id}" ${PM.taskId === t.id ? 'selected' : ''}>${esc(t.title)}</option>`; }).join('')}
-            </select></div>
+          ${pomoPickHTML()}
         </section>
-        <section class="card">
-          <h2>Hoje</h2>
-          <div class="today-row"><b>${day.n}</b><span>${plural(day.n, 'sessão de foco', 'sessões de foco')} · ${day.min} min</span></div>
-          <h2 style="margin-top:24px">Durações</h2>
-          <div class="cfg">
-            ${num('pc-focus', PM.cfg.focus, 'Foco (min)')}${num('pc-short', PM.cfg.short, 'Pausa curta (min)')}
-            ${num('pc-long', PM.cfg.long, 'Pausa longa (min)')}${num('pc-every', PM.cfg.every, 'Focos até a pausa longa')}
-          </div>
-          <label class="check-line"><input type="checkbox" data-pomo="auto" ${PM.cfg.auto ? 'checked' : ''}>Iniciar o próximo bloco automaticamente</label>
-        </section>
+        ${pomoSide(num)}
       </div>`;
 }
 
@@ -174,7 +217,7 @@ const rgb2hex = (a) => '#' + a.map((v) => Math.round(clamp(v, 0, 255)).toString(
 const mixc = (a, b, t) => { const A = hex2rgb(a), B = hex2rgb(b); return rgb2hex(A.map((v, i) => v * (1 - t) + B[i] * t)); };
 const lum = (h) => { const [r, g, b] = hex2rgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const loadAccent = () => { try { return JSON.parse(localStorage.getItem('taskhub:accent') || 'null'); } catch (e) { return null; } };
-const saveAccent = (v) => { try { if (v) localStorage.setItem('taskhub:accent', JSON.stringify(v)); else localStorage.removeItem('taskhub:accent'); } catch (e) {} };
+const saveAccent = (v) => { try { if (v) localStorage.setItem('taskhub:accent', JSON.stringify(v)); else localStorage.removeItem('taskhub:accent'); } catch (e) {} prefsSoon(); };
 function accentFor(cfg, theme) {
   if (!cfg) return null;
   if (cfg.custom) return cfg.custom;
@@ -217,6 +260,7 @@ function syncThemeColor() {
 const systemTheme = () => (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 function setTheme(mode) {
   try { if (mode === 'system') localStorage.removeItem('taskhub:theme'); else localStorage.setItem('taskhub:theme', mode); localStorage.removeItem('taskhub:skin'); } catch (e) {}
+  prefsSoon();
   delete document.documentElement.dataset.skin;
   document.documentElement.dataset.theme = mode === 'system' ? systemTheme() : mode;
   applyAccent();
@@ -225,6 +269,7 @@ function setSkin(id) {
   const s = SKINS.find((x) => x.id === id);
   if (!s) return;
   try { localStorage.setItem('taskhub:theme', s.mode); localStorage.setItem('taskhub:skin', s.id); } catch (e) {}
+  prefsSoon();
   document.documentElement.dataset.theme = s.mode;
   document.documentElement.dataset.skin = s.id;
   saveAccent(null);
@@ -341,7 +386,7 @@ if (window.matchMedia && matchMedia('(pointer: fine)').matches) {
   }, { passive: true });
 }
 const ACCENT2 = [['limao', 'Limão', '#c6ff3d'], ['magenta', 'Magenta', '#ff4fd8'], ['azul', 'Azul', '#4d7cff'], ['laranja', 'Laranja', '#ff8a3d']];
-const setPref = (k, v) => { try { v ? localStorage.setItem('taskhub:' + k, v) : localStorage.removeItem('taskhub:' + k); } catch (e) {} if (v) document.documentElement.dataset[k] = v; else delete document.documentElement.dataset[k]; };
+const setPref = (k, v) => { try { v ? localStorage.setItem('taskhub:' + k, v) : localStorage.removeItem('taskhub:' + k); } catch (e) {} if (v) document.documentElement.dataset[k] = v; else delete document.documentElement.dataset[k]; if (k === 'accent2') prefsSoon(); };
 
 function appearanceDialog() {
   const theme = document.documentElement.dataset.theme;
@@ -367,13 +412,13 @@ function appearanceDialog() {
       <div class="field"><span class="lbl">Cor de destaque</span>
         <div class="swatches">${ACCENTS.map(sw).join('')}
           <label class="sw custom ${customOn ? 'on' : ''}" title="Cor personalizada"><input type="color" id="accent-custom" value="${customOn ? cur.custom : '#0a84ff'}" aria-label="Cor personalizada"></label></div>
-        <div class="sw-names">Padrão: a cor do tema. A escolha vale só neste aparelho.</div></div>
+        <div class="sw-names">Padrão: a cor do tema.</div></div>
       <div class="field"><span class="lbl">Segundo acento</span>
         <div class="swatches">${ACCENT2.map(([k, n, c]) => `<button type="button" class="sw ${(document.documentElement.dataset.accent2 || 'limao') === k ? 'on' : ''}" style="background:${c}" data-action="set-accent2" data-value="${k}" title="${n}" aria-label="${n}"></button>`).join('')}</div>
         <div class="sw-names">Aparece em concluídos e nos dias mais produtivos.</div></div>
       <div class="field"><span class="lbl">Movimento</span>
         <div class="segmented">${[['on', 'Ligado'], ['off', 'Desligado']].map(([k, l]) => { const on = (document.documentElement.dataset.motion || 'on') === k; return `<button type="button" class="${on ? 'on' : ''}" data-action="set-motion" data-value="${k}" aria-pressed="${on}">${l}</button>`; }).join('')}</div></div>
-      <div class="note">${esc(APP_NAME)} ${VERSION}</div>
+      <div class="note">${Store.mode === 'cloud' ? (has14() ? 'Tema, cores, densidade e a organização da Visão geral valem em todos os seus aparelhos. O movimento é escolhido em cada um. ' : 'Para usar a mesma aparência em todos os aparelhos, rode o migracao-v14.sql no Supabase. ') : ''}${esc(APP_NAME)} ${VERSION}</div>
       <div class="acts"><button type="button" class="btn ghost" data-action="reset-appearance">Restaurar padrão</button><div class="r"><button type="button" class="btn primary" data-action="close-overlay">Pronto</button></div></div>
     </div></div>`;
 }

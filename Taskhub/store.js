@@ -14,7 +14,7 @@
       })
     : null;
 
-  const empty = () => ({ projects: [], tasks: [], activity: [], water_log: [], milestones: [], finance_items: [], finance_payments: [], finance_lines: [], finance_receipts: [], finance_meal: [], ref_nodes: [], ref_edges: [] });
+  const empty = () => ({ projects: [], tasks: [], activity: [], water_log: [], milestones: [], finance_items: [], finance_payments: [], finance_lines: [], finance_receipts: [], finance_meal: [], ref_nodes: [], ref_edges: [], pomo_log: [], prefs: [], project_templates: [] });
 
   /* ---------- gaveta do aparelho (IndexedDB) ----------
      Fila de envio e cópia para abrir sem internet. O localStorage tem só uns 5 MB e, com imagens, estourava. */
@@ -368,7 +368,7 @@
       return applyQueue(data);
     },
     async fetchAll() {
-      const [projects, tasks, activity, water_log, milestones, finance_items, finance_payments, finance_lines, finance_receipts, finance_meal, ref_nodes, ref_edges] = await Promise.all([
+      const [projects, tasks, activity, water_log, milestones, finance_items, finance_payments, finance_lines, finance_receipts, finance_meal, ref_nodes, ref_edges, pomo_log, prefs, project_templates] = await Promise.all([
         all('projects', 'created_at'),
         all('tasks', 'created_at'),
         sb.from('activity').select('*').order('created_at', { ascending: false }).limit(500).then(check),
@@ -380,9 +380,12 @@
         soft(all('finance_receipts', 'created_at'), 'finance_receipts'),
         soft(all('finance_meal', 'created_at'), 'finance_meal'),
         soft(all('ref_nodes', 'created_at'), 'ref_nodes'),
-        soft(all('ref_edges', 'created_at'), 'ref_edges')
+        soft(all('ref_edges', 'created_at'), 'ref_edges'),
+        soft(sb.from('pomo_log').select('*').order('ended_at', { ascending: false }).limit(500).then(check), 'pomo_log'),
+        soft(sb.from('prefs').select('*').limit(5).then(check), 'prefs'),
+        soft(all('project_templates', 'created_at'), 'project_templates')
       ]);
-      return { projects, tasks, activity, water_log, milestones, finance_items, finance_payments, finance_lines, finance_receipts, finance_meal, ref_nodes, ref_edges };
+      return { projects, tasks, activity, water_log, milestones, finance_items, finance_payments, finance_lines, finance_receipts, finance_meal, ref_nodes, ref_edges, pomo_log, prefs, project_templates };
     },
 
     async save(table, row) {
@@ -448,10 +451,10 @@
     async exportAll(state) {
       if (!sb) return { json: this.exportJSON(state) };
       try {
-        const [activity, water] = await Promise.all([all('activity', 'created_at'), all('water_log', 'day')]);
-        const data = applyQueue(Object.assign(empty(), { activity, water_log: water }));
+        const [activity, water, pomo] = await Promise.all([all('activity', 'created_at'), all('water_log', 'day'), soft(all('pomo_log', 'ended_at'), 'pomo_log')]);
+        const data = applyQueue(Object.assign(empty(), { activity, water_log: water, pomo_log: pomo }));
         const alive = new Set(state.projects.map((p) => p.id));
-        return { json: this.exportJSON({ ...state, activity: data.activity.filter((a) => !a.project_id || alive.has(a.project_id)), water: data.water_log }) };
+        return { json: this.exportJSON({ ...state, activity: data.activity.filter((a) => !a.project_id || alive.has(a.project_id)), water: data.water_log, pomo: data.pomo_log }) };
       } catch (e) {
         console.error(e);
         return { json: this.exportJSON(state), partial: true };
@@ -474,7 +477,10 @@
           finance_receipts: state.finRecs,
           finance_meal: state.finMeal,
           ref_nodes: state.refs,
-          ref_edges: state.refEdges
+          ref_edges: state.refEdges,
+          pomo_log: state.pomo,
+          project_templates: state.templates,
+          prefs: state.prefs
         },
         null,
         2

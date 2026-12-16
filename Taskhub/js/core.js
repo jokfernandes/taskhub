@@ -3,7 +3,7 @@
    Utilidades, estado, persistência, desfazer e ações de domínio. */
 'use strict';
 
-const VERSION = 'v64'; // mesmo número do CACHE no sw.js
+const VERSION = 'v65'; // mesmo número do CACHE no sw.js
 const CFG = window.TASKHUB_CONFIG || {};
 const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -140,7 +140,7 @@ const ACT = {
 
 /* ---------- estado ---------- */
 const S = {
-  projects: [], tasks: [], activity: [], milestones: [], refs: [], refEdges: [], water: [], finItems: [], finPays: [], finLines: [], finRecs: [], finMeal: [], finTab: 'month', finF: { q: '', type: 'all', status: 'all', sort: 'due' }, finMonth: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })(), user: null, loading: true, loadError: false,
+  projects: [], tasks: [], activity: [], milestones: [], refs: [], refEdges: [], pomo: [], templates: [], prefs: [], water: [], finItems: [], finPays: [], finLines: [], finRecs: [], finMeal: [], finTab: 'month', finF: { q: '', type: 'all', status: 'all', sort: 'due' }, finMonth: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })(), user: null, loading: true, loadError: false,
   hideValues: (() => { try { return localStorage.getItem('taskhub:hidevalues') === '1'; } catch (e) { return false; } })(),
   heatDay: null, justDone: null, waterEdit: false, filtersOpen: false, boardTab: 'todo',
   sort: (() => { try { const v = localStorage.getItem('taskhub:sort'); return SORTS[v] ? v : 'priority'; } catch (e) { return 'priority'; } })(),
@@ -195,6 +195,9 @@ function projCounts(id) {
   }
   return _pc.get(id) || { total: 0, done: 0 };
 }
+// Recursos da migracao-v14.sql: sem ela o app segue funcionando, só sem essas partes.
+const has14 = () => Store.mode === 'local' || Store.has('prefs');
+const need14 = () => { if (has14()) return true; toast('Para usar isto, rode o migracao-v14.sql no Supabase.', 'error'); return false; };
 const canMove = (t) => liveProjects().some((p) => p.id !== t.project_id);
 const clStats = (t) => ({ done: t.checklist.filter((c) => c.done).length, total: t.checklist.length });
 
@@ -257,6 +260,9 @@ function normalize(data) {
   S.finMeal = (data.finance_meal || []).map((r) => ({ ...r, amount: Number(r.amount) || 0 }));
   S.refs = data.ref_nodes || [];
   S.refEdges = data.ref_edges || [];
+  S.pomo = data.pomo_log || [];
+  S.templates = data.project_templates || [];
+  S.prefs = data.prefs || [];
   S.tasks = (data.tasks || []).map((t) => ({
     labels: [], checklist: [], time_spent: 0, timer_started_at: null, recurrence: null, recur_next: null, recur_source: null,
     ...t,
@@ -273,6 +279,7 @@ async function loadData() {
     histDone.clear();
     lastSync = S.stale ? 0 : Date.now();
     S.loadError = false;
+    if (!S.stale && (Store.mode === 'local' || S.user)) { prefsPull(); pomoMigrate(); }
   } catch (e) {
     console.error(e);
     if (lastSync) toast('Não foi possível atualizar seus dados.', 'error');

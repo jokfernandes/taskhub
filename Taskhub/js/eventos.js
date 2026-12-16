@@ -126,6 +126,7 @@ document.addEventListener('click', (e) => {
     }
     case 'home-reset':
       try { localStorage.removeItem('taskhub:homecfg'); localStorage.removeItem('taskhub:home'); } catch (e) {}
+      prefsSoon();
       render();
       announce('Visão geral restaurada ao padrão');
       break;
@@ -141,7 +142,7 @@ document.addEventListener('click', (e) => {
     }
     case 'proj-fold': { if (foldSet.has(id)) foldSet.delete(id); else foldSet.add(id); saveFold(); refreshProjectViews(); if (el.closest('.sheet')) refreshSheet(); break; }
     case 'search': searchDialog(); break;
-    case 'search-open': openFound(el.dataset.kind, id, el.dataset.line); break;
+    case 'search-open': if (el.dataset.kind === 'cmd') runCommand(id); else openFound(el.dataset.kind, id, el.dataset.line); break;
     case 'd-menu': {
       const m = overlay.querySelector('#d-menu');
       if (m) setDrawerMenu(m.hidden);
@@ -520,6 +521,9 @@ document.addEventListener('click', (e) => {
     case 'pomo-toggle': if (PM.running) pomoPause(); else pomoStart(); render(); break;
     case 'pomo-reset': PM.running = false; PM.remaining = pomoTotal(); savePomo(); render(); break;
     case 'pomo-skip': pomoSetMode(pomoNext()); render(); break;
+    case 'pomo-cfg': S.pomoCfg = !S.pomoCfg; render(); { const b = document.querySelector('[data-action="pomo-cfg"]'); if (b) b.focus({ preventScroll: true }); } break;
+    case 'pomo-pick-open': S.pomoPick = !S.pomoPick; render(); { const i = document.getElementById(S.pomoPick ? 'pomo-q' : 'pomo-pick-btn'); if (i) i.focus({ preventScroll: true }); } break;
+    case 'pomo-pick': PM.taskId = el.dataset.value || null; S.pomoPick = false; savePomo(); render(); { const b = document.getElementById('pomo-pick-btn'); if (b) b.focus({ preventScroll: true }); } break;
     case 'pomo-mode': pomoSetMode(el.dataset.value); render(); break;
   }
 });
@@ -677,6 +681,7 @@ document.addEventListener('submit', async (e) => {
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (el.closest && el.closest('[data-form="finline"]')) finSplitPreview();
+  if (el.id === 'pomo-q') { const b = document.getElementById('pomo-res'); if (b) b.innerHTML = pomoPickList(el.value); return; }
   if (el.id === 'gs-q') { const box = document.getElementById('gs-results'); if (box) { box.innerHTML = searchResults(el.value); box.scrollTop = 0; } }
   else if (el.id === 'd-ref-q') { const t = getTask(drawerId), box = document.getElementById('d-ref-res'); if (t && box) box.innerHTML = refPickResults(el.value, t); }
   else if (el.id === 'rf-tq') { const box = document.getElementById('rf-tres'); if (box) box.innerHTML = refTaskResults(el.value, el.dataset.ref); }
@@ -730,7 +735,7 @@ document.addEventListener('change', (e) => {
     if (tt) { updateTask(tt, { due_date: el.value || null }); closeOverlay(); refresh(); toast('Prazo atualizado'); }
     return;
   }
-  if (ds.filter === 'sort') { S.sort = el.value; try { localStorage.setItem('taskhub:sort', S.sort); } catch (err) {} renderTasksArea(); updFilterDot(); return; }
+  if (ds.filter === 'sort') { saveSort(el.value); renderTasksArea(); updFilterDot(); return; }
   if (ds.filter === 'due' || ds.filter === 'label') { S.filters[ds.filter] = el.value; renderTasksArea(); updFilterDot(); return; }
   if (ds.filter === 'priority') { S.filters.priority = el.value; renderTasksArea(); updFilterDot(); return; }
   if (ds.pomo) {
@@ -739,9 +744,8 @@ document.addEventListener('change', (e) => {
       PM.cfg[ds.pomo] = clamp(parseInt(el.value, 10) || PM_DEFAULT().cfg[ds.pomo], 1, 180);
       if (!PM.running && ds.pomo === PM.mode) PM.remaining = pomoTotal();
     }
-    savePomo(); updatePomoLive(); return;
+    savePomo(); prefsSoon(); updatePomoLive(); return;
   }
-  if (el.id === 'pomo-task') { PM.taskId = el.value || null; savePomo(); return; }
   if (ds.recur) {
     if (ds.recur === 'freq') editRec((rec) => { rec.freq = el.value; if (rec.freq === 'weekly' && !(rec.days || []).length) rec.days = [new Date().getDay()]; });
     else if (ds.recur === 'interval') editRec((rec) => { rec.interval = clamp(parseInt(el.value, 10) || 1, 1, 365); });
@@ -838,6 +842,15 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     const next = e.key === 'ArrowDown' ? rows[Math.min(i + 1, rows.length - 1)] : i > 0 ? rows[i - 1] : input;
     next.focus();
+    return;
+  }
+  if (e.target.closest && e.target.closest('.pk') && ['Escape', 'Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+    const bs = [...document.querySelectorAll('#pomo-res button')], i = bs.indexOf(e.target);
+    if (e.key === 'Escape') { e.preventDefault(); S.pomoPick = false; render(); const b = document.getElementById('pomo-pick-btn'); if (b) b.focus(); return; }
+    if (e.key === 'Enter') { if (e.target.id === 'pomo-q' && bs[0]) { e.preventDefault(); bs[0].click(); } return; }
+    e.preventDefault();
+    const n = e.key === 'ArrowDown' ? bs[Math.min(i + 1, bs.length - 1)] : i > 0 ? bs[i - 1] : document.getElementById('pomo-q');
+    if (n) n.focus();
     return;
   }
   if (e.key === 'Escape' && overlay.querySelector('#d-menu:not([hidden])')) { e.preventDefault(); setDrawerMenu(false, true); return; }
