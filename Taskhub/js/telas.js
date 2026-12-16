@@ -492,7 +492,7 @@ const quickDue = (cur) => `<div class="qd" role="group" aria-label="Prazo rápid
 function fabBtn() {
   const v = S.route.view;
   const show = v === 'home' || v === 'calendar' || (v === 'project' && S.route.tab !== 'activity');
-  return show && liveProjects().length ? `<button type="button" class="fab ${v === 'project' ? 'round' : ''}" data-action="new-task-sheet" aria-label="Nova tarefa">${icon('plus', 20)}<span>Nova tarefa</span></button>` : '';
+  return show && liveProjects().length ? `<button type="button" class="fab ${v === 'project' || v === 'calendar' ? 'round' : ''}" data-action="new-task-sheet" aria-label="Nova tarefa">${icon('plus', 20)}<span>Nova tarefa</span></button>` : '';
 }
 function newTaskSheet(at = {}) {
   const live = liveProjects();

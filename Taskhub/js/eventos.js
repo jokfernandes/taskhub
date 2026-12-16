@@ -414,7 +414,7 @@ document.addEventListener('click', (e) => {
     }
     case 'late-fold': { const k = el.dataset.value; if (lateOpen.has(k)) lateOpen.delete(k); else lateOpen.add(k); const box = document.getElementById('fin-list-box'); if (box) { box.innerHTML = finListHtml(finMonthList(S.finMonth)); const b = box.querySelector(`[data-action="late-fold"][data-value="${k}"]`); if (b) b.focus({ preventScroll: true }); } break; }
     case 'board-tab': S.boardTab = el.dataset.value; renderTasksArea(); break;
-    case 'new-task-sheet': newTaskSheet(); break;
+    case 'new-task-sheet': newTaskSheet(S.route.view === 'calendar' && calMob() && calMode() === 'month' ? { due: ymd(calRef()) } : {}); break;
     case 'open-task': islandOpen = false; openDrawer(id); break;
     case 'island-open': islandToggle(true); break;
     case 'island-close': islandToggle(false); break;
