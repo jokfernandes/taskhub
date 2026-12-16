@@ -2010,3 +2010,100 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 .hm .input.num { width: 76px; }
 .timer-box { flex-wrap: wrap; }
 .time-fix { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 4px; position: relative; }
+/* ---------- v63: Visão geral, linhas, quadro e Finanças ---------- */
+/* Hoje: uma tarefa em foco e o resto em linhas */
+.hb[data-k="today"] { container-type: inline-size; }
+.today { margin-bottom: 0; }
+.td-grid { display: grid; gap: 14px 28px; align-items: start; }
+.td-lists { min-width: 0; }
+.td-lists .group:last-child { margin-bottom: 0; }
+.dcard.focus { position: relative; isolation: isolate; overflow: hidden; border-radius: var(--r-hero); padding: 24px 26px; gap: 14px; min-height: 220px; }
+.dcard.focus > * { position: relative; z-index: 1; }
+.dcard.focus .d-title { font-size: 21px; line-height: 1.25; }
+.dcard.focus .d-time { font: 100 56px/1 var(--font-display); letter-spacing: -0.04em; padding-top: 6px; }
+.dcard.focus.run { background: var(--hero-base); border-color: var(--border); }
+.dcard.focus.run :is(.d-title, .d-time) { color: var(--on-hero); }
+.dcard.focus.run .d-time { font-weight: 400; }
+.dcard.focus.run :is(.d-top, .d-cl) { color: var(--on-hero-2); }
+.dcard.focus.run::before { content: ""; position: absolute; inset: -40% -20% -20%; z-index: 0; background: radial-gradient(70% 70% at 40% 110%, var(--blob1) 0, transparent 75%), radial-gradient(50% 60% at 100% 100%, var(--blob2) 0, transparent 75%); animation: hero-flow 9s ease-in-out infinite alternate; }
+@container (min-width: 780px) {
+  .td-grid:not(.no-focus):not(.solo) { grid-template-columns: minmax(300px, 5fr) 7fr; }
+  .td-grid:not(.no-focus):not(.solo) { align-items: stretch; }
+  .td-focus { display: flex; } .td-focus .dcard { flex: 1; }
+  .td-grid.solo .dcard.focus { display: grid; grid-template-columns: 1fr auto; align-items: center; min-height: 0; }
+  .td-grid.solo .d-top, .td-grid.solo .d-cl { grid-column: 1; }
+  .td-grid.solo .d-top { justify-content: flex-start; gap: 16px; }
+  .td-grid.solo .d-foot { grid-column: 2; grid-row: 1 / 4; gap: 20px; margin: 0; }
+}
+@container (max-width: 480px) { .td-lists .t-meta .play, .td-lists .t-meta .tchip { display: none; } .dcard.focus .d-time { font-size: 46px; } }
+:root[data-motion="off"] .dcard.focus.run::before { animation: none; }
+@media (prefers-reduced-motion: reduce) { .dcard.focus.run::before { animation: none !important; } }
+
+/* blocos: preenchem a altura da linha em qualquer tamanho */
+[data-fit] > [hidden] { display: none; }
+.hb > section.card:not(.water) { display: flex; flex-direction: column; }
+.hb[data-k="stats"] .stats { height: 100%; }
+.hb[data-k="water"] .card.water { align-content: center; }
+.hb[data-k="projects"] > section, .hb[data-k="fin"] > section { display: flex; flex-direction: column; }
+.hb[data-k="projects"] .proj-grid { flex: 1; align-content: stretch; }
+.view .proj-grid { display: flex; flex-wrap: wrap; gap: 12px; }
+.view .proj-grid > * { flex: 1 1 calc((100% - 12px * (var(--cols, 3) - 1)) / var(--cols, 3) - 1px); min-width: 0; }
+.hb[data-k="projects"] .proj-card { display: flex; flex-direction: column; }
+.hb[data-k="projects"] .proj-card .pc-bar { margin-top: auto; }
+.hb[data-k="heat"], .hb[data-k="deadlines"], .hb[data-k="activity"], .hb[data-k="fin"] { container-type: inline-size; }
+.dl-item .prio:not(.prio-pick .prio) { min-width: 88px; justify-content: flex-start; }
+.dl-item:has(+ [hidden]) { border-bottom: 0; }
+@container (max-width: 380px) { .dl-item .prio:not(.prio-pick .prio) { min-width: 0; font-size: 0; gap: 0; } .dl-item { gap: 8px; } }
+.section-title { font-weight: 600; letter-spacing: -0.022em; }
+.td-more { margin: 8px 8px 0; }
+.stat.streak { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; }
+.wk { display: flex; gap: 8px; }
+.stat .wk span { margin: 0; display: grid; justify-items: center; gap: 5px; font-size: 11px; color: var(--text-3); }
+.wk i { width: 14px; height: 14px; border-radius: 50%; background: var(--heat0); }
+.wk .on i { background: var(--accent2); }
+.hb[data-k="water"] .w-orb { width: clamp(116px, 32cqw, 176px); height: auto; aspect-ratio: 1; }
+@container (max-width: 400px) { .hb[data-k="water"] .w-orb { width: 132px; } }
+.heat-legend { margin-top: auto; }
+.hb[data-k="heat"] .heat-wrap { margin-block: auto; }
+
+/* linhas e quadro: etiqueta em texto cinza, uma marca de prioridade só */
+.label, .card-t .row0 .label { background: none; color: var(--text-2); padding: 0; border-radius: 0; font-weight: 500; }
+.chips .label { padding: 4px 6px 4px 10px; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+.card-t .row0 { gap: 8px; }
+.card-t .row0 .label { font-size: 12px; }
+.t-meta { gap: 10px; }
+@media (min-width: 861px) { .check { position: relative; } .check::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; } .check.sm::after { inset: -4px; } }
+@media (max-width: 860px) { .t-meta { gap: 8px; } .t-meta .prio { display: inline-flex; } }
+.timer-box small, .ring-sub, .fin-card small, .w-vol small { font-family: "Inter", -apple-system, system-ui, sans-serif; }
+
+/* Finanças: um gráfico principal, dois de apoio */
+.fin-gauges { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); padding: 0; border: 0; background: none; border-radius: 0; }
+.fin-side { display: grid; gap: 12px; grid-template-rows: auto 1fr; min-width: 0; }
+.fin-main-chart .fin-year { margin-block: auto; }
+.fin-side .card { background: color-mix(in srgb, var(--text) 4%, transparent); box-shadow: none; padding: 16px 20px; }
+.fin-side h2 { font-size: 14px; color: var(--text-2); margin-bottom: 10px; }
+.fin-gauge-card { display: grid !important; grid-template-columns: 1fr 108px; align-items: center; column-gap: 14px; }
+.fin-gauge-card h2 { grid-area: 1 / 1; margin: 0; align-self: end; }
+.fin-gauge-card .fg-sub { grid-area: 2 / 1; text-align: left; margin: 4px 0 0; align-self: start; }
+.fin-gauge-card .fin-gauge { grid-area: 1 / 2 / 3 / 3; margin: 0; max-width: 108px; }
+.fin-gauge-card .fg-pct { font-size: 22px; }
+.fin-side .fin-legend { font-size: 13px; }
+.fin-cut { display: flex; align-items: center; gap: 8px; padding: 22px 4px 8px; color: var(--text-2); font-size: 13.5px; font-weight: 550; }
+.fin-cut span { color: var(--text-3); font-weight: 450; }
+@media (min-width: 861px) { .fin-sum { display: flex; flex-wrap: wrap; } .fin-sum .fin-card { flex: 1 1 200px; } :root[data-theme] .fin-sum .fin-card.hero { flex: 2 1 412px; } }
+@media (max-width: 1180px) { .fin-gauges { grid-template-columns: 1fr; } .fin-side { grid-template-columns: 1fr 1fr; grid-template-rows: none; } .fin-gauge-card { grid-column: auto; } }
+@media (max-width: 860px) { .fin-gauges { display: grid; margin: 0 0 22px; padding: 0; overflow: visible; } .fin-side { grid-template-columns: 1fr; } .fin-gauges .card { flex: none; } }
+
+/* do cartão ao projeto */
+::view-transition-group(proj-name), ::view-transition-group(proj-dot) { animation-duration: 340ms; animation-timing-function: var(--ease-out); }
+::view-transition-old(proj-name), ::view-transition-new(proj-name) { height: 100%; width: auto; }
+.stat { display: flex; flex-direction: column; justify-content: space-between; }
+:root[data-theme] .stat.hero { justify-content: space-between; }
+.stat.streak { flex-direction: row; }
+.dcard.focus .due { align-self: flex-start; }
+.d-desc { margin: 0; color: var(--text-2); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.d-next { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; color: var(--text-2); font-size: 14px; }
+.d-next li { display: flex; gap: 8px; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
+.d-next li::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--text-3); transform: translateY(1px); }
+.dcard.focus.run :is(.d-desc, .d-next, .due) { color: var(--on-hero-2); }
+@media (min-width: 861px) { .fin-glance .glance-row { flex: 1 1 auto; max-height: 84px; } }

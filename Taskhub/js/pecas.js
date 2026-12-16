@@ -2,19 +2,21 @@
 'use strict';
 
 /* ---------- HTML: peças ---------- */
+const labelTag = (l) => `<span class="label">#${esc(l)}</span>`;
+// Prioridade: alta e muito alta em texto com bolinha; as outras, só a bolinha. Nunca as duas na mesma linha.
+const prioMark = (t) => (t.priority >= 4 ? prioTag(t.priority) : `<i class="pdot p${t.priority}" role="img" aria-label="Prioridade ${PRIO[t.priority].toLowerCase()}" title="Prioridade ${PRIO[t.priority].toLowerCase()}"></i>`);
 function taskRow(t, mode) {
   const due = dueInfo(t);
   return `<div class="task ${t.status === 'done' ? 'done' : ''} ${S.justDone === t.id ? 'just' : ''}" ${dragAttr()} data-card="${t.id}" data-action="open-task" data-id="${t.id}">
       <button class="check" data-action="toggle-task" data-id="${t.id}" aria-label="${t.status === 'done' ? 'Reabrir' : 'Concluir'} tarefa">${icon('check', 14)}</button>
-      ${mode === 'proj' ? `<span title="${esc((getProject(t.project_id) || {}).name || '')}">${getProject(t.project_id) ? pmark(getProject(t.project_id)) : ''}</span>` : ''}
-      <i class="pdot p${t.priority}" title="Prioridade ${t.priority} de 5" aria-hidden="true"></i>
+      ${mode === 'proj' || mode === 'today' ? `<span title="${esc((getProject(t.project_id) || {}).name || '')}">${getProject(t.project_id) ? pmark(getProject(t.project_id)) : ''}</span>` : ''}
       <span class="t-title"><button type="button" class="t-link" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></span>
       <span class="t-meta">
         ${t.recur_source ? `<span class="cl-chip" title="Gerada por uma recorrência">${icon('repeat', 13)}</span>` : ''}
-        ${mode === 'grouped' ? '' : `${t.status === 'doing' ? '<span class="pill doing">Em andamento</span>' : ''}${t.status === 'waiting' || t.status === 'approval' ? `<span class="pill wait">${STATUS[t.status]}</span>` : ''}`}
+        ${mode === 'grouped' || mode === 'today' ? '' : `${t.status === 'doing' ? '<span class="pill doing">Em andamento</span>' : ''}${t.status === 'waiting' || t.status === 'approval' ? `<span class="pill wait">${STATUS[t.status]}</span>` : ''}`}
         ${clChip(t)}
-        ${t.labels.map((l) => `<span class="label">${esc(l)}</span>`).join('')}
-        ${t.priority >= 4 ? prioTag(t.priority) : ''}
+        ${t.labels.map(labelTag).join('')}
+        ${prioMark(t)}
         ${due ? `<span class="due ${due.overdue ? 'overdue' : ''}">${icon('calendar', 13)}${due.label}</span>` : ''}
         ${timeChip(t)}
         ${playBtn(t)}
@@ -37,24 +39,36 @@ function tplRow(t) {
 function taskCard(t) {
   const due = dueInfo(t);
   return `<div class="card-t ${t.status === 'done' ? 'done' : ''} ${JUST.card === t.id ? 'moved' : ''}" ${dragAttr()} data-card="${t.id}" data-action="open-task" data-id="${t.id}">
-      ${t.labels.length ? `<div class="row0">${t.labels.map((l) => `<span class="label">${esc(l)}</span>`).join('')}</div>` : ''}
-      <div class="row1"><i class="pdot p${t.priority}" title="Prioridade ${t.priority} de 5" aria-hidden="true"></i><button type="button" class="name" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></div>
+      ${t.labels.length ? `<div class="row0">${t.labels.map(labelTag).join('')}</div>` : ''}
+      <div class="row1"><button type="button" class="name" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></div>
       ${clStats(t).total ? `<div class="cl-progress"><i style="width:${Math.round((clStats(t).done / clStats(t).total) * 100)}%"></i></div>` : ''}
       <div class="row2">
-        ${t.priority >= 4 ? prioTag(t.priority) : ''}
+        ${prioMark(t)}
         ${due ? `<span class="due ${due.overdue ? 'overdue' : ''}">${icon('calendar', 13)}${due.label}</span>` : ''}
         ${clChip(t)}${timeChip(t)}
         <span class="card-acts">${playBtn(t, 'sm')}<button class="icon-btn sm" data-action="task-menu" data-id="${t.id}" aria-label="Mover ou opções">${icon('more', 16)}</button></span>
       </div>
     </div>`;
 }
+// Tarefa em foco: a do cronômetro ligado ou a última em que você mexeu.
+function focusTask(doing) {
+  return doing.find((t) => t.timer_started_at) || [...doing].sort((a, b) => lastTouch(b).localeCompare(lastTouch(a)))[0] || null;
+}
+function lastTouch(t) {
+  const a = S.activity.find((x) => x.task_id === t.id && (x.type === 'pause' || x.type === 'play' || x.type === 'doing'));
+  return a ? a.created_at : t.updated_at || '';
+}
 function doingCard(t) {
   const p = getProject(t.project_id);
   const cl = clStats(t);
   const run = !!t.timer_started_at;
-  return `<div class="dcard ${run ? 'run' : ''}" data-action="open-task" data-id="${t.id}">
+  return `<div class="dcard focus ${run ? 'run' : ''}" data-action="open-task" data-id="${t.id}">
       <div class="d-top"><span>${p ? pmark(p) : ''}${esc(p ? p.name : '')}</span>${prioTag(t.priority)}</div>
       <div class="d-title"><button type="button" class="t-link" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button></div>
+      ${(() => { // o que falta fazer nesta tarefa: prazo, descrição e próximas etapas
+        const due = dueInfo(t), next = t.checklist.filter((c) => !c.done).slice(0, 3), txt = String(t.description || '').trim();
+        return `${due ? `<span class="due ${due.overdue ? 'overdue' : ''}">${icon('calendar', 13)}${due.label}</span>` : ''}${next.length ? `<ul class="d-next">${next.map((c) => `<li>${esc(c.text)}</li>`).join('')}</ul>` : txt ? `<p class="d-desc">${esc(txt.slice(0, 220))}</p>` : ''}`;
+      })()}
       ${cl.total ? `<div class="d-cl"><div class="progress"><i style="width:${Math.round((cl.done / cl.total) * 100)}%"></i></div>${cl.done}/${cl.total}</div>` : ''}
       <div class="d-foot">
         <span class="d-time" data-elapsed="${t.id}">${fmtDur(elapsed(t))}</span>
@@ -77,7 +91,7 @@ function timeline(items, opts) {
   if (!items.length) return `<div class="empty sm"><p>Nada por aqui ainda. Cada tarefa criada, iniciada ou concluída aparece neste histórico.</p></div>`;
   items = groupActs(items);
   if (opts.max) items = items.slice(0, opts.max);
-  let html = '<div class="tl">';
+  let html = `<div class="tl"${opts.fit ? ` data-fit="${opts.fit}"` : ''}>`;
   let lastDay = '';
   for (const a of items) {
     if (a._group) {

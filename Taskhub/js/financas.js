@@ -294,7 +294,8 @@ function finApply(es) {
     return F.status === 'all' || (F.status === 'pending' ? st !== 'paid' : st === F.status);
   });
   const by = { due: (a, b) => (a.overdue ? 0 : 1) - (b.overdue ? 0 : 1) || finDueYMD(a, S.finMonth).localeCompare(finDueYMD(b, S.finMonth)), name: (a, b) => a.it.name.localeCompare(b.it.name), amount: (a, b) => b.amount - a.amount };
-  return r.sort((a, b) => (by[F.sort] || by.due)(a, b) || a.it.name.localeCompare(b.it.name));
+  // O que já foi pago vai para o fim, para o que falta ficar à vista.
+  return r.sort((a, b) => (a.paid ? 1 : 0) - (b.paid ? 1 : 0) || (by[F.sort] || by.due)(a, b) || a.it.name.localeCompare(b.it.name));
 }
 const finFiltered = () => S.finF.q.trim() || S.finF.type !== 'all' || S.finF.status !== 'all';
 const lateOpen = new Set();
@@ -302,8 +303,9 @@ const lateOpen = new Set();
 function finRows(list) {
   const count = {};
   list.forEach((e) => { if (e.overdue) count[e.it.id] = (count[e.it.id] || 0) + 1; });
-  const done = new Set();
-  return list.map((e) => {
+  const done = new Set(), cut = list.findIndex((e) => e.paid), nPaid = list.filter((e) => e.paid).length;
+  return list.map((e, i) => (i === cut && cut > 0 ? `<div class="fin-cut">Pagas e recebidas <span>${nPaid}</span></div>` : '') + one(e)).join('');
+  function one(e) {
     const id = e.it.id;
     if (!e.overdue || count[id] < 2) return finRow(e);
     if (done.has(id)) return '';
@@ -311,7 +313,7 @@ function finRows(list) {
     const mine = list.filter((x) => x.overdue && x.it.id === id), open = lateOpen.has(id);
     return `<div class="fin-group"><button type="button" class="fin-row fin-group-head" data-action="late-fold" data-value="${id}" aria-expanded="${open}"><span class="chev ${open ? 'open' : ''}">${icon('chev', 15)}</span><span class="fin-txt"><b>${esc(e.it.name)}</b><small class="late">${mine.length} meses atrasados</small></span><span class="fin-amt">${money(mine.reduce((n, x) => n + x.amount, 0))}</span></button>
         ${open ? `<div class="fin-group-body">${mine.map(finRow).join('')}</div>` : ''}</div>`;
-  }).join('');
+  }
 }
 function finListHtml(es) {
   const r = finApply(es);
@@ -431,17 +433,19 @@ function financeView() {
   } else if (tab === 'month') {
     const fc = finForecast(m, saldo), curKey = monthKey(new Date());
     body = `<div class="fin-sum" role="list">
-        ${finCard('hero', 'A pagar no mês', money(toPay), `${pct}% pago de ${money(T.out)}${late > 0 ? `<em class="fin-late">+ ${money(late)} atrasado</em>` : ''}`)}
+        ${finCard('hero', 'A pagar no mês', money(toPay), `de ${money(T.out)} no mês${late > 0 ? `<em class="fin-late">+ ${money(late)} atrasado</em>` : ''}`)}
         ${finCard('', 'A receber', money(toGet), `de ${money(T.inn)} no mês`)}
         ${finCard('', 'Saldo em contas', money(saldo), plural(accts.length, 'conta', 'contas'))}
         ${finCard('', 'Guardado', money(saved), savs.length ? plural(savs.length, 'reserva', 'reservas') : 'Nada cadastrado')}
         ${meals.length ? finCard('', 'VR/VA', money(mealTotal), `gasto no mês: ${money(finMealSpent(m))}`) : ''}
-        ${finCard('', 'Previsto no fim do mês', fc === null ? '—' : money(fc), fc === null ? 'só do mês atual em diante' : m === curKey ? 'saldo + a receber − a pagar' : `acumulado desde ${monthLabel(curKey).split(' de ')[0]}`)}
+        ${finCard('wide', 'Previsto no fim do mês', fc === null ? '—' : money(fc), fc === null ? 'só do mês atual em diante' : m === curKey ? 'saldo + a receber − a pagar' : `acumulado desde ${monthLabel(curKey).split(' de ')[0]}`)}
       </div>
       <div class="fin-gauges">
-        <section class="card fin-gauge-card"><h2>${icon('check', 16)}Pago no mês</h2>${finGauge(pct, `${money(T.paidOut)} de ${money(T.out)}`)}</section>
-        <section class="card"><h2>${icon('wallet', 16)}Gastos do mês <small>${money(T.out)}</small></h2>${finChartMonth(T)}</section>
-        <section class="card fin-open"><h2>${icon('calendar', 16)}Próximos meses<button type="button" class="icon-btn sm fin-arrow" data-action="fin-tab" data-value="plan" aria-label="Abrir planejamento mês a mês" title="Planejamento mês a mês">${icon('expand', 15)}</button></h2>${finChartYear()}<button type="button" class="fin-open-hit" data-action="fin-tab" data-value="plan" tabindex="-1" aria-hidden="true"></button></section>
+        <section class="card fin-open fin-main-chart"><h2>${icon('calendar', 16)}Próximos meses<button type="button" class="icon-btn sm fin-arrow" data-action="fin-tab" data-value="plan" aria-label="Abrir planejamento mês a mês" title="Planejamento mês a mês">${icon('expand', 15)}</button></h2>${finChartYear()}<button type="button" class="fin-open-hit" data-action="fin-tab" data-value="plan" tabindex="-1" aria-hidden="true"></button></section>
+        <div class="fin-side">
+          <section class="card fin-gauge-card"><h2>Pago no mês</h2>${finGauge(pct, `${money(T.paidOut)} de ${money(T.out)}`)}</section>
+          <section class="card fin-types"><h2>Gastos por tipo</h2>${finChartMonth(T)}</section>
+        </div>
       </div>
       <div class="section-title"><span>Contas do mês</span><button type="button" class="btn primary sm" data-action="fin-new-sheet">${icon('plus', 16)}Adicionar</button></div>
       ${finToolbar()}<div id="fin-list-box">${finListHtml(es)}</div>`;

@@ -3,7 +3,7 @@
    Utilidades, estado, persistência, desfazer e ações de domínio. */
 'use strict';
 
-const VERSION = 'v62'; // mesmo número do CACHE no sw.js
+const VERSION = 'v63'; // mesmo número do CACHE no sw.js
 const CFG = window.TASKHUB_CONFIG || {};
 const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -184,6 +184,16 @@ const archivedProjects = () => S.projects.filter(isArchived).sort((a, b) => b.ar
 const archivedTop = () => archivedProjects().filter((p) => { const g = parentOf(p); return !(g && isArchived(g) && g.archived_at === p.archived_at); });
 const inArchive = (t) => isArchived(getProject(t.project_id));
 const activeTasks = () => realTasks().filter((t) => !inArchive(t));
+// Contagem por projeto numa passada só (a barra lateral e os cartões pedem isso várias vezes por desenho).
+let _pc = null;
+function projCounts(id) {
+  if (!_pc) {
+    _pc = new Map();
+    S.tasks.forEach((t) => { if (t.recurrence || t.archived_at) return; const c = _pc.get(t.project_id) || { total: 0, done: 0 }; c.total++; if (t.status === 'done') c.done++; _pc.set(t.project_id, c); });
+    Promise.resolve().then(() => { _pc = null; }); // vale só para o desenho em curso
+  }
+  return _pc.get(id) || { total: 0, done: 0 };
+}
 const canMove = (t) => liveProjects().some((p) => p.id !== t.project_id);
 const clStats = (t) => ({ done: t.checklist.filter((c) => c.done).length, total: t.checklist.length });
 
@@ -515,7 +525,7 @@ function moveTask(id, status, beforeId) {
   }
   setStatus(t, status);
   updateTask(t, { position: pos });
-  render();
+  refresh();
 }
 
 // Muda a tarefa de projeto: número novo no destino, sem marco; o histórico dela vai junto.

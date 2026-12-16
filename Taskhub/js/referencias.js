@@ -641,14 +641,22 @@ window.addEventListener('hashchange', () => {
     S.filtersOpen = false;
   }
   if (pomoFull) { pomoFull = false; try { if (document.fullscreenElement) document.exitFullscreen(); } catch (err) {} }
+  const sameScreen = prev.view === S.route.view && (prev.id || '') === (S.route.id || '') && (prev.ref || '') === (S.route.ref || '') && (prev.item || '') === (S.route.item || '');
   const swap = () => {
     closeOverlay();
     render();
+    if (sameScreen) return; // só mudou a aba: sem efeito de entrada e sem voltar ao topo
     const vw = document.querySelector('.view');
     if (vw) vw.classList.add('enter');
     window.scrollTo(0, 0);
   };
-  if (document.startViewTransition && !motionOff() && !overlay.firstElementChild) { try { document.startViewTransition(swap); } catch (err) { swap(); } } else swap();
+  if (!sameScreen && document.startViewTransition && !motionOff() && !overlay.firstElementChild) {
+    try {
+      const a = projMorph(prev.view === 'project' ? prev.id : S.route.id);
+      const vt = document.startViewTransition(() => { swap(); projMorph(prev.view === 'project' ? prev.id : S.route.id, true); });
+      vt.finished.finally(() => { a(); projMorphOff(); });
+    } catch (err) { swap(); }
+  } else swap();
   openPending();
   if (S.route.view === 'project' && S.route.tab === 'activity') { const pid = S.route.id; loadHistory('project_id', pid).then((ok) => { if (ok && S.route.id === pid && !overlay.firstElementChild) render(); }); }
 });

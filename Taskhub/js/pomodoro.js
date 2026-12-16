@@ -290,7 +290,7 @@ function navPill() {
 const COUNT = new Map();
 let countHash = null;
 function countUp() {
-  const hash = location.hash || '#/', entered = hash !== countHash;
+  const hash = (location.hash || '#/').split('/').slice(0, 3).join('/'), entered = hash !== countHash;
   countHash = hash;
   document.querySelectorAll('.view .stat b, .view .fin-card b, .view .fg-pct, .view .pp-top b, .view .pc-pct, .view .w-num b').forEach((el, i) => {
     if (el.children.length) return;

@@ -8,7 +8,7 @@ function addLabel(t, raw) {
   updateTask(t, { labels: [...t.labels, v] });
 }
 function afterTaskChange(id) {
-  render();
+  refresh();
   if (drawerId && (!id || drawerId === id)) refreshDrawer();
 }
 const reduceMotion = () => motionOff();
@@ -248,6 +248,7 @@ document.addEventListener('click', (e) => {
       if (q && q.getClientRects().length) q.focus(); else newTaskSheet();
       break;
     }
+    case 'today-more': S.todayAll = !S.todayAll; refresh(); break;
     case 'toggle-done': S.showDone = !S.showDone; renderTasksArea(); break;
     case 'toggle-task': toggleTask(id, el.closest('.task')); break;
     case 'toggle-timer': {
@@ -309,7 +310,7 @@ document.addEventListener('click', (e) => {
       const form = el.closest('form');
       if (form && form.elements.due) { form.elements.due.value = day; form.querySelectorAll('.qd-btn').forEach((b) => b.classList.toggle('on', b === el)); break; }
       const t = getTask(drawerId);
-      if (t) { updateTask(t, { due_date: day }); render(); refreshDrawer(); }
+      if (t) { updateTask(t, { due_date: day }); afterTaskChange(t.id); }
       break;
     }
     case 'fin-month': S.finMonth = addMonths(S.finMonth, parseInt(el.dataset.value, 10) || 0); render(); break;
@@ -515,7 +516,7 @@ document.addEventListener('submit', async (e) => {
     const { title: name, ...extra } = parseQuick(title);
     createTask(p.id, name, extra);
     input.value = '';
-    render();
+    refresh();
     document.getElementById('quick').focus();
     const msg = quickSummary({ ...extra });
     if (msg) toast(msg);
@@ -704,7 +705,7 @@ document.addEventListener('change', (e) => {
   if (el.id === 'water-goal') { waterSet({ goal: clamp(parseInt(el.value, 10) || waterGoal(), 1, 30) }); render(); return; }
   if (el.id === 'sheet-due') {
     const tt = getTask(el.closest('.sheet').dataset.task);
-    if (tt) { updateTask(tt, { due_date: el.value || null }); closeOverlay(); render(); toast('Prazo atualizado'); }
+    if (tt) { updateTask(tt, { due_date: el.value || null }); closeOverlay(); refresh(); toast('Prazo atualizado'); }
     return;
   }
   if (ds.filter === 'sort') { S.sort = el.value; try { localStorage.setItem('taskhub:sort', S.sort); } catch (err) {} renderTasksArea(); updFilterDot(); return; }
@@ -729,9 +730,9 @@ document.addEventListener('change', (e) => {
   if (!t) return;
   if (el.id === 'd-title') {
     const v = el.value.trim();
-    if (v && v !== t.title) { updateTask(t, { title: v }); render(); } else el.value = t.title;
+    if (v && v !== t.title) { updateTask(t, { title: v }); refresh(); } else el.value = t.title;
   } else if (el.id === 'd-due') {
-    updateTask(t, { due_date: el.value || null }); render(); refreshDrawer();
+    updateTask(t, { due_date: el.value || null }); afterTaskChange(t.id);
   } else if (el.id === 'd-next') {
     if (el.value) { updateTask(t, { recur_next: el.value }); runRecurrences(); afterTaskChange(t.id); }
   } else if (el.id === 'd-ms') {
@@ -827,7 +828,7 @@ document.addEventListener('keydown', (e) => {
     const t = getTask(drawerId);
     const raw = e.target.value;
     e.target.value = '';
-    if (t) { addLabel(t, raw); refreshDrawer(); render(); const i = document.getElementById('d-label'); if (i) i.focus(); }
+    if (t) { addLabel(t, raw); afterTaskChange(t.id); const i = document.getElementById('d-label'); if (i) i.focus(); }
     return;
   }
   if (e.key === 'Enter' && /^tf-[hm]$/.test(e.target.id)) { e.preventDefault(); const b = overlay.querySelector('[data-action="time-save"]'); if (b) b.click(); return; }
@@ -839,7 +840,7 @@ document.addEventListener('keydown', (e) => {
     e.target.value = '';
     if (t && raw) {
       updateTask(t, { checklist: [...t.checklist, { id: uid(), text: raw.slice(0, 160), done: false }] });
-      refreshDrawer(); render();
+      afterTaskChange(t.id);
       const i = document.getElementById('d-check'); if (i) i.focus();
     }
     return;
@@ -865,7 +866,7 @@ document.addEventListener('focusout', (e) => {
     const t = getTask(drawerId);
     const raw = e.target.value;
     e.target.value = '';
-    if (t) { addLabel(t, raw); setTimeout(() => { refreshDrawer(); render(); }, 0); }
+    if (t) { addLabel(t, raw); setTimeout(() => afterTaskChange(t.id), 0); }
   }
 });
 

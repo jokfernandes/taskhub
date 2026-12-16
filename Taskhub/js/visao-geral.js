@@ -74,7 +74,7 @@ function hbStop(cancel) {
   }
   if (cancel && d.type === 'x') hbSetSpan(d.el, d.startSpan);
   if (cancel && d.type === 'y') hbSetH(d.el, d.startH);
-  hbSave(); hbButtons();
+  hbSave(); hbButtons(); fitLists();
   if (d.type === 'move') announce(`${hbName(d.el)}, posição ${hbEls().indexOf(d.el) + 1} de ${hbEls().length}`);
 }
 function hbOnUp() { hbStop(false); }
