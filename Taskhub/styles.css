@@ -2002,3 +2002,11 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
 }
 :root[data-motion="off"] .island, :root[data-motion="off"] .island *, :root[data-motion="off"] .island .sym.spin { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .island, .island * { animation: none !important; transition: none !important; } }
+/* ---------- v62: correções ---------- */
+:root .board-tabs .seg-pill, :root[data-theme="dark"] .board-tabs .seg-pill { background: var(--accent); }
+:root[data-theme="light"] .prio:not(.prio-pick .prio) { color: color-mix(in srgb, var(--pc) 34%, var(--text)); }
+.hm { display: flex; gap: 12px; align-items: center; }
+.hm label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 14px; }
+.hm .input.num { width: 76px; }
+.timer-box { flex-wrap: wrap; }
+.time-fix { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 4px; position: relative; }

@@ -17,6 +17,32 @@ function startTimer(t) {
   if (wasTodo) setStatus(t, 'doing');
   else logActivity('play', taskMsg(t), t.project_id, t.id);
 }
+// Cronômetro esquecido: depois de 4 horas seguidas, pergunta uma vez se o tempo está certo.
+const TIMER_LONG = 4 * 3600;
+const sinceTimer = (t) => Math.max(0, (Date.now() - Date.parse(t.timer_started_at)) / 1000);
+function checkForgotten() {
+  if (overlay.firstElementChild || document.hidden || S.loading || S.loadError) return;
+  const t = activeTasks().find((x) => x.timer_started_at && sinceTimer(x) > TIMER_LONG);
+  if (!t) return;
+  let ack = '';
+  try { ack = localStorage.getItem('taskhub:timerack') || ''; } catch (e) {}
+  if (ack === t.timer_started_at) return;
+  forgottenDialog(t);
+}
+const hmFields = (sec, id) => `<div class="hm"><label><input class="input num" type="number" inputmode="numeric" min="0" max="999" id="${id}-h" value="${Math.floor(sec / 3600)}" aria-label="Horas"> h</label><label><input class="input num" type="number" inputmode="numeric" min="0" max="59" id="${id}-m" value="${Math.floor((sec % 3600) / 60)}" aria-label="Minutos"> min</label></div>`;
+function hmRead(id) {
+  const n = (k, max) => { const el = document.getElementById(`${id}-${k}`); return clamp(Math.floor(Number(el && el.value) || 0), 0, max); };
+  return n('h', 999) * 3600 + n('m', 59) * 60;
+}
+function forgottenDialog(t) {
+  const st = new Date(t.timer_started_at), sec = sinceTimer(t);
+  blurIn(overlay); overlay.innerHTML = `<div class="overlay center" data-action="timer-keep" data-id="${t.id}"><div class="dialog" role="alertdialog" aria-label="Cronômetro ligado há muito tempo" aria-describedby="fg-text">
+      <h2>O cronômetro ficou ligado?</h2>
+      <p class="dlg-text" id="fg-text">“${esc(t.title)}” está contando desde ${dayLabel(t.timer_started_at).toLowerCase()} às ${timeLabel(t.timer_started_at)}. Ajuste o tempo desta vez, se precisar.</p>
+      <div class="field"><span class="lbl">Tempo desta vez</span>${hmFields(sec, 'fg')}</div>
+      <div class="acts"><button type="button" class="btn ghost" data-action="timer-keep" data-id="${t.id}">Continuar contando</button><div class="r"><button type="button" class="btn primary" data-action="timer-fix" data-id="${t.id}">Parar e salvar</button></div></div>
+    </div></div>`;
+}
 function playBtn(t, cls) {
   if (t.recurrence || t.status === 'done' || inArchive(t)) return '';
   const on = !!t.timer_started_at;

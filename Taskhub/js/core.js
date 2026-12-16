@@ -3,7 +3,7 @@
    Utilidades, estado, persistência, desfazer e ações de domínio. */
 'use strict';
 
-const VERSION = 'v61'; // mesmo número do CACHE no sw.js
+const VERSION = 'v62'; // mesmo número do CACHE no sw.js
 const CFG = window.TASKHUB_CONFIG || {};
 const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -191,7 +191,7 @@ const clStats = (t) => ({ done: t.checklist.filter((c) => c.done).length, total:
 async function persist(table, row) {
   try { await Store.save(table, row); } catch (e) {
     console.error(e);
-    toast('Não salvou. Confira a conexão e tente de novo.', 'error');
+    toast(Store.mode === 'local' ? 'Sem espaço neste navegador. Exporte um backup e apague imagens antigas.' : 'Não salvou. Confira a conexão e tente de novo.', 'error');
   }
 }
 async function createRow(table, row) {
@@ -220,7 +220,8 @@ function syncStatus(st) {
   const show = (text, cls) => { clearTimeout(syncHideT); syncEl.textContent = text; syncEl.className = `toast sync ${cls || ''}`; syncEl.hidden = false; };
   if (st.pending && st.offline) {
     syncWasOff = true;
-    show(`Sem conexão · ${plural(st.pending, 'alteração guardada', 'alterações guardadas')} neste aparelho`, 'off');
+    if (st.safe === false) show(`Sem conexão e sem espaço · ${plural(st.pending, 'alteração ainda não guardada', 'alterações ainda não guardadas')}. Não feche o app.`, 'off');
+    else show(`Sem conexão · ${plural(st.pending, 'alteração guardada', 'alterações guardadas')} neste aparelho`, 'off');
   } else if (st.pending) {
     if (syncWasOff) show('Enviando alterações…');
     else if (syncEl.hidden) syncShowT = setTimeout(() => show('Salvando…'), 1500);
@@ -258,6 +259,7 @@ async function loadData() {
     normalize(data);
     if (data._stale && !S.stale) toast('Sem conexão. Mostrando a última cópia salva neste aparelho.');
     S.stale = !!data._stale;
+    histDone.clear();
     lastSync = S.stale ? 0 : Date.now();
     S.loadError = false;
   } catch (e) {
@@ -276,6 +278,20 @@ async function retryLoad() {
   if (!S.loadError) runRecurrences();
   render();
   openPending();
+}
+
+// Histórico antigo: busca no servidor só quando a tarefa ou a Atividade do projeto é aberta.
+const histDone = new Set();
+async function loadHistory(col, id) {
+  if (Store.mode !== 'cloud' || S.stale || histDone.has(id) || S.activity.length < 500) return false;
+  histDone.add(id);
+  try {
+    const have = new Set(S.activity.map((a) => a.id)), rows = (await Store.history(col, id)).filter((a) => !have.has(a.id));
+    if (!rows.length) return false;
+    S.activity.push(...rows);
+    S.activity.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return true;
+  } catch (e) { histDone.delete(id); return false; }
 }
 
 /* ---------- desfazer ---------- */

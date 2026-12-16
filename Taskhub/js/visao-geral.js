@@ -336,8 +336,24 @@ function endDown(commit) {
 document.addEventListener('touchend', () => endDown(true));
 document.addEventListener('touchcancel', () => endDown(false));
 
+/* ---------- virada do dia: a aba aberta à meia-noite passa a mostrar o dia novo ---------- */
+let curDay = ymd(new Date()), turning = false;
+async function dayTurn() {
+  if (turning || document.hidden || overlay.firstElementChild || dragId || S.homeEdit || S.loading || S.loadError || pendingUndo.size) return; // tenta de novo no próximo segundo
+  turning = true;
+  try {
+    curDay = ymd(new Date());
+    if (Store.mode === 'cloud' && S.user && navigator.onLine && !Store.pending()) await loadData(); // confere o servidor antes de gerar recorrências
+    runRecurrences();
+    render();
+  } finally { turning = false; }
+}
+
 /* ---------- relógio (1 vez por segundo) ---------- */
+let forgotAt = 0;
 function tick() {
+  if (new Date().getDate() !== Number(curDay.slice(8))) dayTurn();
+  if (Date.now() > forgotAt) { forgotAt = Date.now() + 60000; checkForgotten(); }
   if (PM.running && Date.now() >= PM.endsAt) { pomoComplete(); return; }
   if (document.hidden || (!PM.running && !S.tasks.some((t) => t.timer_started_at))) return;
   document.querySelectorAll('[data-elapsed]').forEach((el) => {

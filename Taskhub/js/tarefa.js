@@ -124,8 +124,9 @@ function drawerHTML(t) {
           </div>${pop}`;
         })()}
         ${!tpl ? `<div class="timer-box ${run ? 'run' : ''}">
-            <div class="big"><span data-elapsed="${t.id}">${fmtDur(elapsed(t))}</span><small>tempo registrado${elapsed(t) >= 1 ? ' · <button type="button" class="link-btn" data-action="reset-time">zerar</button>' : ''}</small></div>
+            <div class="big"><span data-elapsed="${t.id}">${fmtDur(elapsed(t))}</span><small>tempo registrado${run ? '' : ` · <button type="button" class="link-btn" data-action="time-edit" aria-expanded="${!!S.timeEdit}">${S.timeEdit ? 'cancelar' : 'corrigir'}</button>`}</small></div>
             ${playBtn(t, 'lg') || ''}
+            ${S.timeEdit && !run ? `<div class="time-fix">${hmFields(t.time_spent || 0, 'tf')}<button type="button" class="btn primary sm" data-action="time-save">Salvar</button>${t.time_spent ? '<button type="button" class="btn ghost sm" data-action="reset-time">Zerar</button>' : ''}</div>` : ''}
           </div>` : ''}
         ${sec('details', 'Detalhes', '', details)}
         ${sec('checklist', 'Checklist', cl.total ? `${cl.done}/${cl.total}` : '', checklist)}
@@ -149,8 +150,9 @@ document.addEventListener('focusout', (e) => {
 function openDrawer(id) {
   const t = getTask(id);
   if (!t) return;
-  drawerId = id; DPOP = null;
+  drawerId = id; DPOP = null; S.timeEdit = false;
   blurIn(overlay); overlay.innerHTML = `<div class="overlay" data-action="close-overlay-bg">${drawerHTML(t)}</div>`;
+  loadHistory('task_id', id).then((ok) => { if (ok && drawerId === id && !overlay.querySelector('.drawer :is(input, textarea):focus')) refreshDrawer(); });
 }
 function refreshDrawer() {
   const t = drawerId && getTask(drawerId);

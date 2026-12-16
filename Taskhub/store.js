@@ -16,6 +16,27 @@
 
   const empty = () => ({ projects: [], tasks: [], activity: [], water_log: [], milestones: [], finance_items: [], finance_payments: [], finance_lines: [], finance_receipts: [], finance_meal: [], ref_nodes: [], ref_edges: [] });
 
+  /* ---------- gaveta do aparelho (IndexedDB) ----------
+     Fila de envio e cópia para abrir sem internet. O localStorage tem só uns 5 MB e, com imagens, estourava. */
+  const idb = (() => {
+    let dbp = null;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+      if (!window.indexedDB) { rej(new Error('sem IndexedDB')); return; }
+      const rq = indexedDB.open('taskhub', 1);
+      rq.onupgradeneeded = () => { rq.result.createObjectStore('kv'); };
+      rq.onsuccess = () => { rq.result.onversionchange = () => { rq.result.close(); dbp = null; }; res(rq.result); };
+      rq.onerror = () => rej(rq.error);
+      rq.onblocked = () => rej(new Error('IndexedDB ocupado'));
+    }).catch((e) => { dbp = null; throw e; }));
+    const run = (mode, fn) => open().then((db) => new Promise((res, rej) => {
+      const tx = db.transaction('kv', mode), rq = fn(tx.objectStore('kv'));
+      tx.oncomplete = () => res(rq && rq.result);
+      tx.onerror = () => rej(tx.error);
+      tx.onabort = () => rej(tx.error || new Error('gravação cancelada'));
+    }));
+    return { get: (k) => run('readonly', (o) => o.get(k)), set: (k, v) => run('readwrite', (o) => o.put(v, k)), del: (k) => run('readwrite', (o) => o.delete(k)) };
+  })();
+
   const local = {
     read() {
       try {
@@ -78,7 +99,14 @@
       if (rows.length < PAGE) return out;
     }
   }
-  const soft = (p) => p.catch(() => []); // tabelas novas: não derrubam o app se faltar a migração
+  // Tabelas novas não derrubam o app se faltar a migração. Queda de rede é outra coisa: aí vale a cópia do aparelho.
+  const missing = new Set();
+  const noTable = (e) => !!e && (['PGRST205', '42P01'].includes(e.code) || /could not find the table|relation .* does not exist/i.test(e.message || ''));
+  const soft = (p, table) => p.then((r) => { if (table) missing.delete(table); return r; }, (e) => {
+    if (noTable(e)) { if (table) missing.add(table); return []; }
+    if (!navigator.onLine || /fetch|network|load failed|timed? ?out/i.test((e && e.message) || '')) throw e;
+    return [];
+  });
 
   /* ---------- fila de escrita (só na nuvem) ---------- */
   let qUser = null, queue = [], seq = 0, running = false, offline = false, retryTimer = 0;
@@ -100,24 +128,61 @@
   }
   const syncCbs = [], errorCbs = [];
   const qKey = () => `taskhub:queue:${qUser || 'anon'}`;
-  function qRead() {
-    try { const v = JSON.parse(localStorage.getItem(qKey()) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+  // Duas cópias: uma pequena no localStorage (imediata, se couber) e a completa no IndexedDB. Vale a mais nova.
+  const LS_MAX = 400000;
+  let stamp = 0, safe = true, writing = null, dirty = false;
+  async function qRead(key) {
+    let a = null, b = null;
+    try { const v = JSON.parse(localStorage.getItem(key) || 'null'); a = Array.isArray(v) ? { stamp: 1, q: v } : v; } catch (e) {}
+    try { b = await idb.get(key); } catch (e) {}
+    const best = [a, b].filter((x) => x && Array.isArray(x.q)).sort((x, y) => y.stamp - x.stamp)[0];
+    return best || { stamp: 0, q: [] };
   }
   function emit() {
-    const st = { pending: queue.length, sending: running, offline };
+    const st = { pending: queue.length, sending: running, offline, safe };
     syncCbs.forEach((f) => { try { f(st); } catch (e) {} });
   }
   function qWrite() {
-    try { localStorage.setItem(qKey(), JSON.stringify(queue.map(({ flight, ...e }) => e))); } catch (e) {}
+    const key = qKey(), pack = { stamp: (stamp = Math.max(Date.now(), stamp + 1)), q: queue.map(({ flight, ...e }) => e) };
+    let quick = false;
+    try {
+      const txt = JSON.stringify(pack);
+      if (txt.length <= LS_MAX) { localStorage.setItem(key, txt); quick = true; } else localStorage.removeItem(key);
+    } catch (e) { try { localStorage.removeItem(key); } catch (x) {} }
+    if (quick) safe = true;
     emit();
+    dirty = true;
+    if (writing) return;
+    // Uma gravação por vez: alterações seguidas viram uma só, sempre com a fila mais recente.
+    writing = (async () => {
+      while (dirty) {
+        dirty = false;
+        const k = qKey(), p = { stamp, q: queue.map(({ flight, ...e }) => e) };
+        let inLs = false;
+        try { inLs = !!localStorage.getItem(k); } catch (e) {}
+        try { await idb.set(k, p); safe = true; } catch (e) { console.error(e); safe = inLs || !p.q.length; }
+      }
+      writing = null;
+      emit();
+    })();
   }
+  let qReady = Promise.resolve();
   function setQueueUser(id) {
-    if (!sb || id === qUser) return;
+    if (!sb || id === qUser) return qReady;
     qUser = id;
-    queue = id ? qRead() : [];
-    seq = queue.reduce((m, e) => Math.max(m, e.seq || 0), 0);
-    emit();
-    if (queue.length) pump();
+    queue = [];
+    if (!id) { emit(); return (qReady = Promise.resolve()); }
+    qReady = qRead(qKey()).then((r) => {
+      if (qUser !== id) return;
+      const keys = new Set(queue.map((e) => e.k)); // o que entrou durante a leitura é mais novo
+      const old = r.q.filter((e) => !keys.has(e.k));
+      stamp = Math.max(stamp, r.stamp);
+      queue = [...old, ...queue];
+      queue.forEach((e, i) => { if (i < old.length) e.seq = -(old.length - i); });
+      emit();
+      if (queue.length) pump();
+    });
+    return qReady;
   }
   const keyOf = (e) => (e.op === 'move' ? `move:${e.task}` : `${e.table}:${e.op === 'save' ? e.row.id : e.id}`);
   function enqueue(entries) {
@@ -236,14 +301,13 @@
       if (!sb) return { local: true };
       const { data } = await sb.auth.getSession();
       const user = (data.session && data.session.user) || null;
-      setQueueUser(user && user.id);
+      await setQueueUser(user && user.id);
       return user;
     },
     onAuth(cb) {
       if (sb) sb.auth.onAuthStateChange((event, session) => {
         const user = (session && session.user) || null;
-        setQueueUser(user && user.id);
-        cb(event, user);
+        setQueueUser(user && user.id).then(() => cb(event, user));
       });
     },
     async signIn(email, password) {
@@ -267,7 +331,9 @@
       if (sb) sb.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') cb(); });
     },
     async signOut() {
-      try { localStorage.removeItem(`taskhub:snap:${qUser || 'anon'}`); } catch (e) {} // a fila fica: volta a enviar no próximo login
+      const k = `taskhub:snap:${qUser || 'anon'}`;
+      try { localStorage.removeItem(k); } catch (e) {} // a fila fica: volta a enviar no próximo login
+      try { await idb.del(k); } catch (e) {}
       if (sb) await sb.auth.signOut();
     },
 
@@ -275,6 +341,8 @@
     onSync(cb) { syncCbs.push(cb); },
     onSyncError(cb) { errorCbs.push(cb); },
     pending() { return queue.length; },
+    // false quando a tabela ainda não existe no banco (falta rodar a migração)
+    has(table) { return !missing.has(table); },
     flush,
 
     // Sem conexão, abre com a última cópia salva neste aparelho (marcada com _stale).
@@ -285,10 +353,13 @@
       try {
         data = await this.fetchAll();
         rememberAll(data);
-        try { localStorage.setItem(snapKey, JSON.stringify(data)); } catch (e) {} // cheio: segue sem cópia
+        idb.set(snapKey, data)
+          .then(() => { try { localStorage.removeItem(snapKey); } catch (e) {} }) // a cópia antiga só ocupava espaço
+          .catch(() => { try { localStorage.setItem(snapKey, JSON.stringify(data)); } catch (e) { try { localStorage.removeItem(snapKey); } catch (x) {} } });
       } catch (err) {
         let snap = null;
-        try { snap = JSON.parse(localStorage.getItem(snapKey) || 'null'); } catch (e) {}
+        try { snap = (await idb.get(snapKey)) || null; } catch (e) {}
+        if (!snap) try { snap = JSON.parse(localStorage.getItem(snapKey) || 'null'); } catch (e) {}
         if (!snap || !isNet({ error: err, status: err && err.status })) throw err;
         data = Object.assign(empty(), snap, { _stale: true });
         synced.clear(); // cópia pode estar velha: envia linhas inteiras até o próximo carregamento
@@ -301,15 +372,15 @@
         all('projects', 'created_at'),
         all('tasks', 'created_at'),
         sb.from('activity').select('*').order('created_at', { ascending: false }).limit(500).then(check),
-        soft(sb.from('water_log').select('*').order('day', { ascending: false }).limit(60).then(check)),
-        soft(all('milestones', 'created_at')),
-        soft(all('finance_items', 'created_at')),
-        soft(all('finance_payments')),
-        soft(all('finance_lines', 'created_at')),
-        soft(all('finance_receipts', 'created_at')),
-        soft(all('finance_meal', 'created_at')),
-        soft(all('ref_nodes', 'created_at')),
-        soft(all('ref_edges', 'created_at'))
+        soft(sb.from('water_log').select('*').order('day', { ascending: false }).limit(60).then(check), 'water_log'),
+        soft(all('milestones', 'created_at'), 'milestones'),
+        soft(all('finance_items', 'created_at'), 'finance_items'),
+        soft(all('finance_payments'), 'finance_payments'),
+        soft(all('finance_lines', 'created_at'), 'finance_lines'),
+        soft(all('finance_receipts', 'created_at'), 'finance_receipts'),
+        soft(all('finance_meal', 'created_at'), 'finance_meal'),
+        soft(all('ref_nodes', 'created_at'), 'ref_nodes'),
+        soft(all('ref_edges', 'created_at'), 'ref_edges')
       ]);
       return { projects, tasks, activity, water_log, milestones, finance_items, finance_payments, finance_lines, finance_receipts, finance_meal, ref_nodes, ref_edges };
     },
@@ -365,6 +436,12 @@
         return;
       }
       return enqueue({ op: 'move', task: taskId, project: projectId });
+    },
+
+    // Histórico completo de uma tarefa ou projeto (na abertura vêm só as 500 atividades mais recentes).
+    async history(col, id) {
+      if (!sb) return [];
+      return check(await sb.from('activity').select('*').eq(col, id).order('created_at', { ascending: false }).limit(1000));
     },
 
     // Backup: na nuvem, busca o histórico e a água inteiros (na tela só ficam os mais recentes).

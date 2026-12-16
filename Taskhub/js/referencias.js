@@ -650,6 +650,7 @@ window.addEventListener('hashchange', () => {
   };
   if (document.startViewTransition && !motionOff() && !overlay.firstElementChild) { try { document.startViewTransition(swap); } catch (err) { swap(); } } else swap();
   openPending();
+  if (S.route.view === 'project' && S.route.tab === 'activity') { const pid = S.route.id; loadHistory('project_id', pid).then((ok) => { if (ok && S.route.id === pid && !overlay.firstElementChild) render(); }); }
 });
 window.addEventListener('online', async () => {
   if (S.loadError) { retryLoad(); return; }
@@ -658,6 +659,7 @@ window.addEventListener('online', async () => {
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && pomoFull) { pomoFull = false; render(); } });
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) return;
+  forgotAt = 0;
   tick();
   if (overlay.firstElementChild || dragId) return;
   if (S.loadError) { retryLoad(); return; }
