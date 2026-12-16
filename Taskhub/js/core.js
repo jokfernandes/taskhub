@@ -3,7 +3,7 @@
    Utilidades, estado, persistência, desfazer e ações de domínio. */
 'use strict';
 
-const VERSION = 'v65'; // mesmo número do CACHE no sw.js
+const VERSION = 'v66'; // mesmo número do CACHE no sw.js
 const CFG = window.TASKHUB_CONFIG || {};
 const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -153,6 +153,7 @@ const overlay = document.getElementById('overlay');
 let drawerId = null, DPOP = null; // DPOP: menu de propriedade aberto no painel
 let dragId = null, pdragId = null;
 let lastSync = 0;
+let pendingShare = false; // conteúdo vindo do menu Compartilhar do Android
 let pendingNew = false; // atalho do ícone: abre a folha "Nova tarefa"
 let dlgRec = null; // recorrência em edição no diálogo "Nova recorrente"
 
@@ -183,7 +184,7 @@ const foldSet = (() => { try { const v = JSON.parse(localStorage.getItem('taskhu
 const saveFold = () => { try { localStorage.setItem('taskhub:fold', JSON.stringify([...foldSet])); } catch (e) {} };
 const archivedProjects = () => S.projects.filter(isArchived).sort((a, b) => b.archived_at.localeCompare(a.archived_at));
 const archivedTop = () => archivedProjects().filter((p) => { const g = parentOf(p); return !(g && isArchived(g) && g.archived_at === p.archived_at); });
-const inArchive = (t) => isArchived(getProject(t.project_id));
+const inArchive = (t) => !!t.archived_at || isArchived(getProject(t.project_id)); // a tarefa pode ser arquivada sozinha
 const activeTasks = () => realTasks().filter((t) => !inArchive(t));
 // Contagem por projeto numa passada só (a barra lateral e os cartões pedem isso várias vezes por desenho).
 let _pc = null;
@@ -509,6 +510,13 @@ function setDoneDate(t, iso) {
     persist('activity', a);
     S.activity.sort((x, y) => y.created_at.localeCompare(x.created_at));
   }
+}
+// Arquivar tira a tarefa das telas sem apagar nem contar como concluída.
+function archiveTask(t, on) {
+  if (!need14()) return false;
+  if (on && t.timer_started_at) stopTimer(t, true);
+  updateTask(t, { archived_at: on ? nowISO() : null });
+  return true;
 }
 function deleteTask(t) {
   S.tasks = S.tasks.filter((x) => x.id !== t.id);

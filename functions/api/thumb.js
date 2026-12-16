@@ -34,9 +34,26 @@ export function allowedTarget(raw) {
   return u;
 }
 
+// GET /api/thumb?img=...: repassa a imagem de capa, só para o app ler as cores dela (muitos sites bloqueiam a leitura direta).
+const MAX_IMG = 4 * 1024 * 1024;
+async function passImage(raw) {
+  const target = allowedTarget(raw);
+  if (!target) return json({ error: 'invalid url' }, 400, 'no-store');
+  try {
+    const res = await fetch(target.href, { redirect: 'follow', signal: AbortSignal.timeout(6000), headers: { accept: 'image/*' } });
+    const type = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!res.ok || !/^image\/(jpeg|png|webp|gif|avif)$/.test(type) || Number(res.headers.get('content-length') || 0) > MAX_IMG) return json({ error: 'not an image' }, 415, 'no-store');
+    const body = await res.arrayBuffer();
+    if (body.byteLength > MAX_IMG) return json({ error: 'too large' }, 413, 'no-store');
+    return new Response(body, { headers: { 'content-type': type, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } });
+  } catch (e) { return json({ error: 'unavailable' }, 502, 'no-store'); }
+}
+
 export async function onRequestGet({ request }) {
   // só o próprio app pode chamar (o navegador envia Sec-Fetch-Site: same-origin)
   if (request.headers.get('sec-fetch-site') !== 'same-origin') return json({ error: 'forbidden' }, 403, 'no-store');
+  const img = new URL(request.url).searchParams.get('img');
+  if (img) return passImage(img);
   const target = allowedTarget(new URL(request.url).searchParams.get('url') || '');
   if (!target) return json({ error: 'invalid url' }, 400, 'no-store');
   try {

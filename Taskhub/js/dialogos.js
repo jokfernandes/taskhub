@@ -352,6 +352,7 @@ function finSubmit(form) {
 
 /* ---------- rotas e sincronização ---------- */
 function openPending() {
+  shareIn();
   if (!pendingNew || S.loading || S.loadError || (Store.mode === 'cloud' && !S.user)) return;
   pendingNew = false;
   try { history.replaceState(null, '', location.pathname + location.search + '#/'); } catch (err) {}

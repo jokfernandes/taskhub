@@ -248,7 +248,7 @@ function matchDue(t, v) {
 }
 function filteredTasks(p) {
   const q = S.filters.q.trim().toLowerCase();
-  return realTasks().filter((t) => t.project_id === p.id && (S.filters.priority === 'all' || String(t.priority) === String(S.filters.priority))
+  return realTasks().filter((t) => t.project_id === p.id && !t.archived_at && (S.filters.priority === 'all' || String(t.priority) === String(S.filters.priority))
     && (S.filters.label === 'all' || t.labels.includes(S.filters.label))
     && (S.filters.ms === 'all' || t.milestone_id === S.filters.ms || !S.milestones.some((m) => m.id === S.filters.ms))
     && matchDue(t, S.filters.due) && matchQ(t, q));
@@ -279,6 +279,9 @@ function listArea(p) {
     return `<div class="group"><div class="group-head">${STATUS[status]} <span class="n">${items.length}</span></div><div class="list" data-col="${status}">${items.map((t) => taskRow(t, 'grouped')).join('')}</div></div>`;
   }).join('');
   if (tpls.length) html += `<div class="group"><div class="group-head">${icon('repeat', 14)} Recorrentes <span class="n">${tpls.length}</span></div><div class="list">${tpls.map(tplRow).join('')}</div></div>`;
+  const arch = realTasks().filter((t) => t.project_id === p.id && t.archived_at).sort((a, b) => b.archived_at.localeCompare(a.archived_at));
+  if (arch.length && !S.filters.q.trim()) html += `<div class="group"><button class="group-head" data-action="toggle-arch" aria-expanded="${!!S.showArch}"><span class="chev ${S.showArch ? 'open' : ''}">${icon('chev', 15)}</span>Arquivadas <span class="n">${arch.length}</span></button>
+      ${S.showArch ? `<ul class="arch-tasks">${arch.map((t) => `<li><button type="button" class="t-link" data-action="open-task" data-id="${t.id}">${esc(t.title)}</button><button type="button" class="btn sm" data-action="task-restore" data-id="${t.id}" aria-label="Restaurar ${esc(t.title)}">Restaurar</button></li>`).join('')}</ul>` : ''}</div>`;
   return html || `<div class="empty sm"><p>Nenhuma tarefa encontrada com esses filtros.</p></div>`;
 }
 function boardArea(p) {
@@ -301,7 +304,7 @@ const tasksArea = (p) => (S.route.tab === 'board' ? boardArea(p) : S.route.tab =
 
 function groupView(g) {
   const kids = kidsOf(g);
-  const ts = realTasks().filter((t) => kids.some((k) => k.id === t.project_id));
+  const ts = realTasks().filter((t) => !t.archived_at && kids.some((k) => k.id === t.project_id));
   const done = ts.filter((t) => t.status === 'done').length;
   const doing = ts.filter((t) => t.status === 'doing').length;
   return `
@@ -329,7 +332,7 @@ function progHTML(p, ts) {
   return `<div style="--pc:${pcolor(p)}" class="proj-prog ${pct === 100 ? 'full' : ''}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Progresso"><div class="pp-top"><b>${pct}%</b><span>${done} de ${ts.length} concluídas</span></div><div class="progress"><i style="width:${pct}%"></i></div></div>`;
 }
 function projectView(p) {
-  const ts = realTasks().filter((t) => t.project_id === p.id);
+  const ts = realTasks().filter((t) => t.project_id === p.id && !t.archived_at);
   const tab = S.route.tab;
   const tabLink = (id, label, ic) => `<a href="#/p/${p.id}${id === 'list' ? '' : '/' + id}" class="${tab === id ? 'on' : ''}">${icon(ic, 15)}${label}</a>`;
   return `
@@ -541,7 +544,7 @@ function render() {
   baseTitle = title === APP_NAME ? APP_NAME : `${title} · ${APP_NAME}`;
   setDocTitle(baseTitle);
   const F = flipCapture();
-  blurIn(app); app.innerHTML = `<div class="shell"><button type="button" class="skip-link" data-action="skip-main">Pular para o conteúdo</button>${sidebar()}<main class="main${S.route.view === 'refs' ? ' canvas' : ''}" id="main" tabindex="-1">
+  blurIn(app); app.innerHTML = `<div class="shell"><button type="button" class="skip-link" data-action="skip-main">Pular para o conteúdo</button>${sidebar()}<main class="main${S.route.view === 'refs' && refMode() === 'board' ? ' canvas' : ''}" id="main" tabindex="-1">
       <header class="topbar">${sym('logo-img')}<span class="tb-title">${esc(title)}</span><button type="button" class="icon-btn tb-search" data-action="search" aria-label="Buscar ou fazer algo">${icon('search', 19)}</button></header>
       <div class="view">${view}</div></main>${tabbar()}${fabBtn()}${islandHTML()}${bulkBar()}</div>`;
 
@@ -626,7 +629,7 @@ function patchRows(el, html) {
 function patchProject() {
   const p = getProject(S.route.id), area = document.getElementById('tasks-area');
   if (!p || isGroup(p) || isArchived(p) || S.route.tab === 'activity' || !area) return false;
-  const ts = realTasks().filter((t) => t.project_id === p.id), prog = document.querySelector('.proj-prog'), ms = document.querySelector('.ms-box'), ph = progHTML(p, ts);
+  const ts = realTasks().filter((t) => t.project_id === p.id && !t.archived_at), prog = document.querySelector('.proj-prog'), ms = document.querySelector('.ms-box'), ph = progHTML(p, ts);
   if (!prog !== !ph || !ms) return false;
   keepingFocus(() => {
     if (prog) prog.replaceWith(fromHTML(ph));

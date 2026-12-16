@@ -46,7 +46,7 @@ function refNew(kind, parent, fields) {
 }
 function refPreview(n) {
   const pv = document.getElementById('rf-preview'), f = pv && pv.closest('form');
-  if (pv && f && f.dataset.id === n.id) pv.innerHTML = refThumbHTML(n);
+  if (pv && f && f.dataset.id === n.id) { pv.innerHTML = refThumbHTML(n); palFill(n); }
 }
 function refSave(n, patch) { Object.assign(n, patch, { updated_at: nowISO() }); persist('ref_nodes', n); }
 // Página do link: busca a imagem de capa pela função /api/thumb (só existe no Cloudflare Pages ligado ao GitHub)
@@ -144,17 +144,117 @@ function mbPlaceNew(boardId) {
   const top = placed.length ? Math.max(...placed.map((n) => n.y)) + 280 : 40;
   un.sort(byOrder).forEach((n, i) => refSave(n, { x: 40 + (i % 4) * 270, y: top + Math.floor(i / 4) * 250 }));
 }
+/* Lista (padrão no celular) ou quadro: a escolha fica neste aparelho. */
+const refMode = () => { try { const v = localStorage.getItem('taskhub:refmode'); if (v === 'list' || v === 'board') return v; } catch (e) {} return window.matchMedia && matchMedia('(max-width: 860px)').matches ? 'list' : 'board'; };
+const refModeBtns = () => `<div class="segmented ref-mode" role="group" aria-label="Como ver">${[['list', 'Lista', 'list'], ['board', 'Quadro', 'board']].map(([k, l, ic]) => `<button type="button" class="${refMode() === k ? 'on' : ''}" data-action="ref-mode" data-value="${k}" aria-pressed="${refMode() === k}" aria-label="${l}">${icon(ic, 15)}<span>${l}</span></button>`).join('')}</div>`;
+const refCrumbs = (path) => `<nav class="ref-crumbs" aria-label="Caminho"><a class="crumb" href="#/referencias">${icon('chev', 13)}Referências</a>${path.slice(0, -1).map((x) => `<a class="crumb" href="#/referencias/${x.id}">${icon('chev', 13)}${esc(refName(x))}</a>`).join('')}</nav>`;
+function refRow(n) {
+  const s = refShape(n), nm = esc(refName(n)), nt = refTasks(n.id).length, b = isRefBox(n);
+  const sub = [b ? `${REF_KINDS[n.kind].label}, ${plural(refKids(n.id).length, 'item', 'itens')}` : refName(n) === refKindLabel(n) ? '' : esc(refKindLabel(n)), nt ? plural(nt, 'tarefa', 'tarefas') : ''].filter(Boolean).join(' · ');
+  const body = `<span class="rl-th ${s}">${s === 'link' && !refImgOk(n.thumb) ? `<span class="mb-low" aria-hidden="true">${esc((hostOf(n.url)[0] || '·').toUpperCase())}</span>` : refThumbHTML(n)}</span><span class="rl-txt"><b>${nm}</b>${s !== 'text' && n.note ? `<small>${esc(n.note)}</small>` : ''}${sub ? `<small>${sub}</small>` : ''}</span>`;
+  const main = b ? `<a class="rl-main" href="#/referencias/${n.id}">${body}</a>` : n.url ? `<a class="rl-main" href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener noreferrer">${body}</a>` : `<button type="button" class="rl-main" data-action="ref-edit" data-id="${n.id}">${body}</button>`;
+  return `<li class="rl-row" data-flip="ref-${n.id}">${main}<button type="button" class="icon-btn" data-action="ref-edit" data-id="${n.id}" aria-label="Editar ${nm}" title="Editar">${icon('edit', 17)}</button></li>`;
+}
+function refsList() {
+  const cur = refCurrent(), path = cur ? refPath(cur) : [], items = refKids(cur && cur.id);
+  const boxes = items.filter(isRefBox).sort(byOrder), rest = items.filter((n) => !isRefBox(n)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const add = (attrs, ic, l) => `<button type="button" ${attrs}>${icon(ic, 17)}${l}</button>`;
+  return `${cur ? refCrumbs(path) : ''}<div class="page-head ref-ph-l"><div class="mb-title"><h1>${cur ? esc(refName(cur)) : 'Referências'}</h1>${cur ? `<button type="button" class="icon-btn" data-action="ref-edit" data-id="${cur.id}" aria-label="Editar" title="Editar">${icon('edit', 17)}</button>` : ''}</div>${refModeBtns()}</div>
+      <form class="rl-add" data-form="refadd"><input class="input" id="ref-url" placeholder="Cole um link" aria-label="Novo link" autocomplete="off" inputmode="url"><button type="submit" class="mb-go" aria-label="Adicionar link" title="Adicionar link">${icon('plus', 18)}</button></form>
+      <div class="rl-new" role="group" aria-label="Adicionar">${add('data-action="ref-pick-file"', 'image', 'Imagem')}${add('data-action="ref-new" data-value="text"', 'edit', 'Texto')}${add('data-action="ref-new" data-value="folder"', 'folder', 'Pasta')}${add('data-action="ref-new" data-value="group"', 'layers', 'Grupo')}${add('data-action="ref-new" data-value="project"', 'board', 'Projeto')}</div>
+      ${items.length ? `<ul class="rl">${[...boxes, ...rest].map(refRow).join('')}</ul>` : '<div class="empty"><p>Nenhuma referência aqui. Cole um link acima ou envie uma imagem.</p></div>'}`;
+}
+/* Paleta: 5 cores que mais representam a imagem, do escuro ao claro. */
+const hex = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+function palette5(px, count = 5) {
+  const b = new Map();
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] < 128) continue;
+    const k = (px[i] >> 4 << 8) | (px[i + 1] >> 4 << 4) | px[i + 2] >> 4, v = b.get(k) || [0, 0, 0, 0];
+    v[0] += px[i]; v[1] += px[i + 1]; v[2] += px[i + 2]; v[3]++; b.set(k, v);
+  }
+  const all = [...b.values()].sort((x, y) => y[3] - x[3]).slice(0, 400).map((v) => ({ c: [v[0] / v[3], v[1] / v[3], v[2] / v[3]], n: v[3] }));
+  // distância no OKLab: perto do que o olho separa
+  all.forEach((x) => {
+    const [r, g, bl] = x.c.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0515 * bl), m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * bl), s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * bl);
+    x.o = [0.2105 * l + 0.7936 * m - 0.0041 * s, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s];
+  });
+  const dist = (p, q) => Math.hypot(p.o[0] - q.o[0], (p.o[1] - q.o[1]) * 2, (p.o[2] - q.o[2]) * 2), out = all.slice(0, 1);
+  while (out.length < count) {
+    let best = null, bs = 0;
+    all.forEach((x) => { const d = Math.min(...out.map((y) => dist(x, y))), s = d < 0.04 ? 0 : d * Math.pow(x.n, 0.35); if (s > bs) { bs = s; best = x; } });
+    if (!best) break;
+    out.push(best);
+  }
+  return out.sort((x, y) => x.o[0] - y.o[0]).map((x) => hex(x.c));
+}
+const palCache = new Map();
+function refPalette(n) {
+  const src = refImgOk(n.thumb);
+  if (!src) return Promise.resolve([]);
+  if (palCache.has(src)) return Promise.resolve(palCache.get(src));
+  const read = (u) => new Promise((ok, no) => {
+    const im = new Image();
+    im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer';
+    im.onload = () => { try { const c = document.createElement('canvas'), k = Math.min(1, 96 / Math.max(im.width, im.height)); c.width = Math.max(1, im.width * k | 0); c.height = Math.max(1, im.height * k | 0); const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, c.width, c.height); ok(palette5(x.getImageData(0, 0, c.width, c.height).data)); } catch (e) { no(e); } };
+    im.onerror = no; im.src = u;
+  });
+  // Muitos sites não deixam ler a imagem deles: nesse caso passa pela função do próprio app.
+  return read(src).catch(() => (src.startsWith('https:') ? read('/api/thumb?img=' + encodeURIComponent(src)) : [])).catch(() => []).then((p) => { if (p.length) palCache.set(src, p); return p; });
+}
+const palHTML = (p) => (p.length ? p.map((c) => `<button type="button" class="pal-c" data-action="pal-copy" data-value="${c}" aria-label="Copiar ${c}" title="Copiar ${c}"><i style="background:${c}"></i><span>${c.slice(1).toUpperCase()}</span></button>`).join('') : '<p>Este site não permite ler as cores. Envie a imagem para ver a paleta.</p>');
+function palFill(n) {
+  const el = document.getElementById('rf-pal');
+  if (!el || !n || !refImgOk(n.thumb)) { if (el) el.closest('.field').hidden = true; return; }
+  el.closest('.field').hidden = false;
+  refPalette(n).then((p) => { const x = document.getElementById('rf-pal'); if (x && x.dataset.id === n.id) x.innerHTML = palHTML(p); });
+}
+async function palCopy(c, el) {
+  c = c.toUpperCase();
+  try { await navigator.clipboard.writeText(c); } catch (e) { toast('Não foi possível copiar', 'error'); return; }
+  const s = el.querySelector('span');
+  if (s) { s.textContent = 'Copiado'; setTimeout(() => { if (s.isConnected) s.textContent = c.slice(1); }, 1200); }
+  announce(`${c} copiado`);
+}
+function refSetMode(v) { lsSet('taskhub:refmode', v); mb.sel = null; mb.linkFrom = null; render(); const b = document.querySelector(`.ref-mode [data-value="${v}"]`); if (b) b.focus({ preventScroll: true }); }
+
+/* Compartilhar do Android: o service worker guarda o que chegou e a tela cria a referência depois de entrar. */
+async function shareIn() {
+  if (!pendingShare || S.loading || S.loadError || (Store.mode === 'cloud' && !S.user)) return;
+  pendingShare = false;
+  try { history.replaceState(null, '', location.pathname + '#/referencias'); } catch (e) {}
+  S.route = { view: 'refs', ref: null };
+  render();
+  let n = 0;
+  try {
+    const c = await caches.open('taskhub-share'), meta = await c.match('/share/meta');
+    if (meta) {
+      const d = await meta.json();
+      const link = (`${d.url || ''} ${d.text || ''} ${d.title || ''}`.match(/https?:\/\/[^\s<>"]+/) || [])[0];
+      for (let i = 0; i < d.files; i++) { const f = await c.match(`/share/${i}`); if (f) { const b = await f.blob(); await refImageFrom(new File([b], d.names[i] || 'Imagem', { type: b.type }), null); n++; } }
+      if (link && !n) { if (refAddUrl(link)) { n++; const r0 = S.refs[S.refs.length - 1], tt = String(d.title || '').trim(); if (tt && !/^https?:/i.test(tt)) refSave(r0, { title: tt.slice(0, 120) }); } }
+      else if (!link && !n && String(d.text || '').trim()) { const sp = mbSpot(MB_W.text); refNew('text', null, { note: String(d.text).trim().slice(0, 2000), x: sp.x, y: sp.y }); n++; }
+    }
+    await caches.delete('taskhub-share');
+  } catch (e) { console.error(e); }
+  render();
+  toast(n ? 'Salvo em Referências' : 'Não chegou nada para salvar', n ? '' : 'error');
+}
+
 function mbItemHTML(n) {
   const s = refShape(n), nm = esc(refName(n)), nt = refTasks(n.id).length, src = refImgOk(n.thumb);
   let inner;
   if (s === 'text') inner = `<div class="mb-text">${esc(n.note || '')}</div>`;
   else if (s === 'image') inner = `<span class="mb-imgbox">${src ? `<img class="mb-img" src="${esc(src)}" alt="" draggable="false" decoding="async" referrerpolicy="no-referrer">` : `<span class="mb-imgph">${icon('image', 26)}</span>`}</span>`;
   else if (s === 'box') inner = `<span class="mb-box-ico">${icon(REF_KINDS[n.kind].ic, 20)}</span><span class="mb-cap"><b>${nm}</b><small>${REF_KINDS[n.kind].label} · ${plural(refKids(n.id).length, 'item', 'itens')}</small></span>`;
+  else if (!src) inner = `<span class="mb-low" aria-hidden="true">${esc((hostOf(n.url)[0] || '·').toUpperCase())}</span><span class="mb-cap"><b>${nm}</b>${n.title && n.title !== hostOf(n.url) ? `<small>${esc(hostOf(n.url))}</small>` : ''}</span>`;
   else inner = `<span class="mb-th">${refThumbHTML(n)}</span><span class="mb-cap"><b>${nm}</b><small>${esc(hostOf(n.url))}</small></span>`;
   const on = mb.sel && mb.sel.t === 'i' && mb.sel.id === n.id;
-  return `<div class="mb-item ${s}${JUST.ref === n.id ? ' new' : ''}${s === 'text' && n.title === 'h' ? ' h' : ''}${on ? ' sel' : ''}" data-id="${n.id}" style="left:${Math.round(n.x)}px;top:${Math.round(n.y)}px;width:${itemW(n)}px" tabindex="0" role="group" aria-label="${SHAPE_LABEL[s]}: ${nm}">${inner}${nt ? `<span class="mb-chip" title="${plural(nt, 'tarefa ligada', 'tarefas ligadas')}">${icon('check', 11)}${nt}</span>` : ''}<span class="mb-rs" aria-hidden="true"></span></div>`;
+  return `<div class="mb-item ${s}${s === 'link' && !src ? ' low' : ''}${JUST.ref === n.id ? ' new' : ''}${s === 'text' && n.title === 'h' ? ' h' : ''}${on ? ' sel' : ''}" data-id="${n.id}" style="left:${Math.round(n.x)}px;top:${Math.round(n.y)}px;width:${itemW(n)}px" tabindex="0" role="group" aria-label="${SHAPE_LABEL[s]}: ${nm}">${inner}${nt ? `<span class="mb-chip" title="${plural(nt, 'tarefa ligada', 'tarefas ligadas')}">${icon('check', 11)}${nt}</span>` : ''}<span class="mb-rs" aria-hidden="true"></span></div>`;
 }
 function refsView() {
+  if (refMode() === 'list') return refsList();
   const cur = refCurrent(), path = cur ? refPath(cur) : [], bid = cur ? cur.id : null;
   mbPlaceNew(bid);
   const items = refKids(bid).sort(byOrder);
@@ -168,8 +268,8 @@ function refsView() {
         <div class="mb-zoom"><button type="button" class="mb-btn sq" data-action="mb-zoom-out" aria-label="Diminuir zoom" title="Diminuir zoom">−</button><span id="mb-zl" aria-live="off">100%</span><button type="button" class="mb-btn sq" data-action="mb-zoom-in" aria-label="Aumentar zoom" title="Aumentar zoom">+</button><button type="button" class="mb-btn sq" data-action="mb-fit" aria-label="Ajustar tudo na tela" title="Ajustar tudo na tela">${icon('expand', 16)}</button></div>
       </div>
       <header class="mb-head">
-        ${cur ? `<nav class="ref-crumbs" aria-label="Caminho"><a class="crumb" href="#/referencias">${icon('chev', 13)}Referências</a>${path.slice(0, -1).map((x) => `<a class="crumb" href="#/referencias/${x.id}">${icon('chev', 13)}${esc(refName(x))}</a>`).join('')}</nav>` : ''}
-        <div class="mb-title"><h1>${cur ? esc(refName(cur)) : 'Referências'}</h1>${cur ? `<button type="button" class="mb-btn sq" data-action="ref-edit" data-id="${cur.id}" aria-label="Editar" title="Editar">${icon('edit', 15)}</button>` : ''}</div>
+        ${cur ? refCrumbs(path) : ''}
+        <div class="mb-title"><h1>${cur ? esc(refName(cur)) : 'Referências'}</h1>${cur ? `<button type="button" class="mb-btn sq" data-action="ref-edit" data-id="${cur.id}" aria-label="Editar" title="Editar">${icon('edit', 15)}</button>` : ''}${refModeBtns()}</div>
       </header>
       <div class="mb-dock" role="toolbar" aria-label="Adicionar ao quadro">
         <form class="mb-add" data-form="refadd"><input class="input" id="ref-url" placeholder="Cole um link" aria-label="Novo link" autocomplete="off" inputmode="url"><button type="submit" class="mb-go" aria-label="Adicionar link" title="Adicionar link">${icon('plus', 18)}</button></form>
@@ -214,6 +314,7 @@ function mbBarItem(n) {
   if (s === 'box') b.push(btn('mb-enter', 'folder', 'Abrir'));
   else if (n.url) b.push(`<a class="mb-btn" href="${esc(safeUrl(n.url))}" target="_blank" rel="noopener noreferrer" aria-label="Abrir link" title="Abrir link">${icon('link', 15)}<span>Abrir</span></a>`);
   b.push(`<button type="button" class="mb-btn" data-action="ref-edit" data-id="${n.id}" aria-label="Editar" title="Editar">${icon('edit', 15)}<span>Editar</span></button>`);
+  if (refImgOk(n.thumb)) b.push(btn('ref-pal', 'palette', 'Cores'));
   b.push(btn('mb-link', 'activity', 'Ligar'));
   b.push(`<button type="button" class="mb-btn danger" data-action="mb-del" aria-label="Excluir" title="Excluir">${icon('trash', 15)}<span>Excluir</span></button>`);
   return b.join('');
@@ -227,7 +328,8 @@ function mbBar() {
   if (s && s.t === 'i') { const n = getRef(s.id); target = n && mbItemEl(s.id); if (target) html = mbBarItem(n); }
   else if (s && s.t === 'e') { target = w.querySelector(`.mb-edge[data-eid="${s.id}"] .mb-edge-line`); if (target) html = `<button type="button" class="mb-btn danger" data-action="mb-edge-del" aria-label="Excluir linha" title="Excluir linha">${icon('trash', 15)}<span>Excluir linha</span></button>`; }
   if (!target || mb.linkFrom) { bar.hidden = true; return; }
-  if (bar.dataset.k !== html) { bar.innerHTML = html; bar.dataset.k = html; }
+  if (bar.dataset.pal && !(s && s.id === bar.dataset.pal)) { delete bar.dataset.pal; bar.dataset.k = ''; }
+  if (!bar.dataset.pal && bar.dataset.k !== html) { bar.innerHTML = html; bar.dataset.k = html; }
   bar.hidden = false;
   const r = target.getBoundingClientRect(), b = el.getBoundingClientRect(), bw = bar.offsetWidth, bh = bar.offsetHeight;
   let top = r.top - b.top - bh - 10;
@@ -284,6 +386,7 @@ function mbFit() {
 const mbToWorld = (cx, cy) => { const r = mbEl().getBoundingClientRect(), v = mb.view; return { x: (cx - r.left - v.x) / v.z, y: (cy - r.top - v.y) / v.z }; };
 // Onde nasce um item novo: no centro da tela, no primeiro lugar livre; ao soltar um arquivo, no ponto solto
 function mbSpot(w, at) {
+  if (!mbEl() || !mb.view) return { x: null, y: null }; // na lista, o quadro escolhe o lugar ao abrir
   if (!mbEl() || !mb.view) return { x: 120, y: 120 };
   const r = mbEl().getBoundingClientRect();
   if (at) { const p = mbToWorld(at.x, at.y); return { x: Math.round(p.x - w / 2), y: Math.round(p.y - 60) }; }
@@ -482,13 +585,15 @@ function refDialog(n, kind, parent) {
         ${txt ? '' : `<div class="field"><label for="rf-title">Título</label><input class="input" id="rf-title" name="title" maxlength="120" value="${esc(n.title)}" ${box ? 'required' : ''} autocomplete="off"></div>`}
         ${link ? `<div class="field"><label for="rf-url">Link</label><input class="input" id="rf-url" name="url" inputmode="url" placeholder="https://" value="${esc(n.url)}" autocomplete="off"></div>
         <div class="field"><span class="lbl">Miniatura</span><div class="ref-th-edit"><span class="ref-th" id="rf-preview">${refThumbHTML(n)}</span>
-          <div class="ref-th-btns"><button type="button" class="btn sm" data-action="ref-pick-file" data-id="${n.id}">Enviar imagem</button><button type="button" class="btn sm" data-action="ref-fetch-thumb" data-id="${n.id}">Buscar do link</button><button type="button" class="btn sm" data-action="ref-clear-thumb" data-id="${n.id}">Remover</button></div></div></div>` : ''}
+          <div class="ref-th-btns"><button type="button" class="btn sm" data-action="ref-pick-file" data-id="${n.id}">Enviar imagem</button><button type="button" class="btn sm" data-action="ref-fetch-thumb" data-id="${n.id}">Buscar do link</button><button type="button" class="btn sm" data-action="ref-clear-thumb" data-id="${n.id}">Remover</button></div></div></div>
+        <div class="field" hidden><span class="lbl">Cores da imagem</span><div class="pal" id="rf-pal" data-id="${n.id}"><p>Lendo as cores…</p></div></div>` : ''}
         <div class="field"><label for="rf-note">${txt ? 'Texto' : 'Nota'}</label><textarea class="textarea" id="rf-note" name="note" rows="${txt ? 5 : 3}" maxlength="${txt ? 2000 : 600}" ${txt ? 'required' : 'placeholder="Por que esta referência importa?"'}>${esc(n.note)}</textarea></div>
         ${txt ? refStyleField(n.title) : ''}
         <div class="field"><label for="rf-parent">Dentro de</label><select class="select" id="rf-parent" name="parent">${refTreeOptions(sub, n.parent_id || '')}</select></div>
         ${txt ? '' : refTasksBlock(n)}
         <div class="acts"><button type="button" class="btn danger ghost" data-action="ref-delete" data-id="${n.id}">Excluir</button><div class="r"><button type="button" class="btn" data-action="close-overlay">Cancelar</button><button class="btn primary" type="submit">Salvar</button></div></div>
       </form></div></div>`;
+  if (link) palFill(n);
 }
 function refSubmit(form) {
   const f = new FormData(form), n = getRef(form.dataset.id);
@@ -600,6 +705,16 @@ document.addEventListener('error', (e) => {
   if (c.contains('ref-img')) e.target.remove();
   else if (c.contains('mb-img')) { const p = e.target.parentNode; e.target.remove(); if (p) p.innerHTML = `<span class="mb-imgph">${icon('image', 26)}</span>`; mbEdgesSoon(); }
 }, true);
+document.addEventListener('click', (e) => {
+  const el = e.target.closest && e.target.closest('[data-action]');
+  if (!el) return;
+  if (el.dataset.action === 'ref-mode') refSetMode(el.dataset.value);
+  else if (el.dataset.action === 'pal-copy') palCopy(el.dataset.value, el);
+  else if (el.dataset.action === 'ref-pal' && mb.sel && mb.sel.t === 'i') {
+    const n = getRef(mb.sel.id), bar = document.getElementById('mb-bar');
+    if (n && bar) refPalette(n).then((p) => { if (mb.sel && mb.sel.id === n.id) { bar.dataset.pal = n.id; bar.innerHTML = `<div class="pal">${palHTML(p)}</div>`; mbBar(); } });
+  }
+});
 document.addEventListener('paste', (e) => {
   if (S.route.view !== 'refs' || overlay.firstElementChild) return;
   const imgs = [...((e.clipboardData && e.clipboardData.files) || [])].filter((f) => /^image\//.test(f.type));
@@ -626,6 +741,7 @@ function parseRoute() {
   if (parts[0] === 'revisao') return { view: 'review' };
   if (parts[0] === 'referencias') return { view: 'refs', ref: parts[1] || null };
   if (parts[0] === 'financas') return { view: 'finance', item: parts[1] === 'item' && parts[2] ? parts[2] : null };
+  if (parts[0] === 'compartilhar') { pendingShare = true; return { view: 'refs', ref: null }; }
   if (parts[0] === 'nova') { pendingNew = true; return { view: 'home' }; }
   if (parts[0] === 'p' && parts[1]) return { view: 'project', id: parts[1], tab: ['board', 'activity'].includes(parts[2]) ? parts[2] : 'list' };
   return { view: 'home' };

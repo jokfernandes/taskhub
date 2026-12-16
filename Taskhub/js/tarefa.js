@@ -66,7 +66,7 @@ const SEC = { details: true, checklist: true, links: false, refs: false, history
 function drawerHTML(t) {
   const p = getProject(t.project_id);
   const tpl = !!t.recurrence;
-  const arch = isArchived(p);
+  const arch = inArchive(t), own = !!t.archived_at && !isArchived(p);
   const hist = S.activity.filter((a) => a.task_id === t.id);
   const cl = clStats(t);
   const run = !!t.timer_started_at;
@@ -94,6 +94,7 @@ function drawerHTML(t) {
               ${!tpl && !arch ? `<button type="button" class="nav-item" data-action="dup-task">${icon('copy', 17)}<span class="grow">Duplicar tarefa</span></button>
               <button type="button" class="nav-item" data-action="to-recurring">${icon('repeat', 17)}<span class="grow">Tornar recorrente</span></button>` : ''}
               ${canMove(t) ? `<button type="button" class="nav-item" data-action="d-menu-pane" data-value="move">${icon('folder', 17)}<span class="grow">Mover para outro projeto</span>${icon('chev', 15)}</button>` : ''}
+              ${!tpl && !arch && has14() ? `<button type="button" class="nav-item" data-action="task-archive" data-id="${t.id}">${icon('archive', 17)}<span class="grow">Arquivar tarefa</span></button>` : ''}
               <button type="button" class="nav-item danger" data-action="delete-task">${icon('trash', 17)}<span class="grow">${tpl ? 'Excluir recorrência' : 'Excluir tarefa'}</span></button>
             </div>
             <div data-pane="move" hidden>
@@ -103,7 +104,7 @@ function drawerHTML(t) {
             </div>
           </div></span><button type="button" class="icon-btn" data-action="close-overlay" aria-label="Fechar">${icon('x', 18)}</button></span></div>
       <div class="drawer-body">
-        ${arch ? `<div class="arch-note">${icon('archive', 16)}<span>Este projeto está arquivado.</span><button type="button" class="btn" data-action="restore-project" data-id="${p.id}">Restaurar</button></div>` : ''}
+        ${arch ? `<div class="arch-note">${icon('archive', 16)}<span>${own ? 'Esta tarefa está arquivada.' : 'Este projeto está arquivado.'}</span><button type="button" class="btn" data-action="${own ? 'task-restore' : 'restore-project'}" data-id="${own ? t.id : p.id}">Restaurar</button></div>` : ''}
         <input class="title-input" id="d-title" value="${esc(t.title)}" aria-label="Título">
         ${t.recur_source ? `<div class="note">${icon('repeat', 14)}Gerada automaticamente por uma tarefa recorrente</div>` : ''}
         ${descHTML(t)}

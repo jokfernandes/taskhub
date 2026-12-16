@@ -1,7 +1,7 @@
 // Service worker: a página vem da rede (com reserva no cache); os demais arquivos abrem do cache
 // na hora e são atualizados em segundo plano. Subir CACHE a cada versão publicada.
-const CACHE = 'taskhub-v65';
-const ASSETS = ['./', './index.html', './styles.css', './js/tema.js', './js/core.js', './js/dados.js', './js/pecas.js', './js/pomodoro.js', './js/preferencias.js', './js/telas.js', './js/tarefa.js', './js/eventos.js', './js/selecao.js', './js/visao-geral.js', './js/financas.js', './js/dialogos.js', './js/referencias.js', './js/movimento.js', './js/inicio.js', './store.js', './config.js', './vendor/supabase.js', './manifest.webmanifest', './icon.svg', './brand/symbol.png', './fonts/inter.woff2', './fonts/manjari-Thin.woff2', './fonts/manjari-Regular.woff2', './fonts/manjari-Bold.woff2'];
+const CACHE = 'taskhub-v66';
+const ASSETS = ['./', './index.html', './styles.css', './js/tema.js', './js/core.js', './js/dados.js', './js/pecas.js', './js/pomodoro.js', './js/preferencias.js', './js/telas.js', './js/tarefa.js', './js/eventos.js', './js/selecao.js', './js/revisao.js', './js/visao-geral.js', './js/financas.js', './js/dialogos.js', './js/referencias.js', './js/movimento.js', './js/inicio.js', './store.js', './config.js', './vendor/supabase.js', './manifest.webmanifest', './icon.svg', './brand/symbol.png', './fonts/inter.woff2', './fonts/manjari-Thin.woff2', './fonts/manjari-Regular.woff2', './fonts/manjari-Bold.woff2'];
 
 self.addEventListener('install', (e) => {
   // cache: 'reload' evita pegar arquivo velho do cache HTTP do navegador.
@@ -9,7 +9,7 @@ self.addEventListener('install', (e) => {
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== 'taskhub-share').map((k) => caches.delete(k)))).then(() => self.clients.claim())
   );
 });
 
@@ -35,8 +35,18 @@ function cacheFirst(req) {
   });
 }
 
+// Menu Compartilhar do Android: guarda o que chegou e abre Referências.
+async function share(req) {
+  try {
+    const f = await req.formData(), c = await caches.open('taskhub-share'), files = f.getAll('images').filter((x) => x && x.size).slice(0, 10);
+    await Promise.all(files.map((x, i) => c.put(`/share/${i}`, new Response(x, { headers: { 'content-type': x.type } }))));
+    await c.put('/share/meta', new Response(JSON.stringify({ title: f.get('title') || '', text: f.get('text') || '', url: f.get('url') || '', files: files.length, names: files.map((x) => x.name || '') })));
+  } catch (err) {}
+  return Response.redirect('./#/compartilhar', 303);
+}
 self.addEventListener('fetch', (e) => {
   const req = e.request;
+  if (req.method === 'POST' && new URL(req.url).origin === location.origin && new URL(req.url).pathname.endsWith('/compartilhar')) { e.respondWith(share(req)); return; }
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin || new URL(req.url).pathname.startsWith('/api/')) return;
   e.respondWith(req.mode === 'navigate' ? netFirst(req) : cacheFirst(req));
 });
