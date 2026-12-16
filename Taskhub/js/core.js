@@ -3,7 +3,7 @@
    Utilidades, estado, persistência, desfazer e ações de domínio. */
 'use strict';
 
-const VERSION = 'v68'; // mesmo número do CACHE no sw.js
+const VERSION = 'v69'; // mesmo número do CACHE no sw.js
 const CFG = window.TASKHUB_CONFIG || {};
 const APP_NAME = CFG.APP_NAME || 'Taskhub';
 

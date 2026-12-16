@@ -11,7 +11,7 @@ if (!CAL_MODES.some((m) => m[0] === S.calMode)) S.calMode = 'month';
 S.calOpen = null; // dia do mês aberto com todos os itens
 S.calPast = false;
 S.calOff = calStore('off', []);
-S.calTray = calStore('tray', false);
+S.calTray = false; // sempre começa fechada, embaixo do calendário
 const calMonday = (d) => addDays(startOfDay(d), -((d.getDay() + 6) % 7));
 const calMob = () => !!(window.matchMedia && matchMedia('(max-width: 860px)').matches);
 const calMode = () => (S.calMode === 'hours' && calMob() ? 'days' : S.calMode); // sem largura para as horas no celular
@@ -107,12 +107,12 @@ function calendarView() {
         <div class="segmented cal-mode" role="group" aria-label="Como ver">${CAL_MODES.filter((m) => !(mob && m[0] === 'hours')).map(([k, l]) => `<button type="button" class="${mode === k ? 'on' : ''}" data-action="cal-mode" data-value="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div></div>
       <div class="cal-bar">
         <div class="cal-nav"><button type="button" class="icon-btn" data-action="cal-shift" data-value="-1" aria-label="${unit[0]}" title="${unit[0]}">${icon('chevL', 18)}</button><h2 aria-live="polite">${range}</h2><button type="button" class="icon-btn" data-action="cal-shift" data-value="1" aria-label="${unit[1]}" title="${unit[1]}">${icon('chev', 18)}</button><button type="button" class="btn" data-action="cal-shift" data-value="0" ${now ? 'disabled' : ''}>Hoje</button></div>
-        ${hasTray ? `<button type="button" class="cal-tray" data-action="cal-tray" aria-expanded="${S.calTray}" title="Tarefas atrasadas ou sem prazo"><span class="chev ${S.calTray ? 'open' : ''}">${icon('chev', 15)}</span>Para encaixar <span class="n">${tray.length}</span></button>` : ''}
         <div class="cal-cats" role="group" aria-label="O que mostrar">${CAL_CATS.map(([k, l]) => { const n = all.filter((x) => x.kind === k && !x.done && (!monthly || x.day.slice(0, 7) === ymd(at).slice(0, 7))).length; return `<button type="button" class="c-${k} ${on(k) ? 'on' : ''}" data-action="cal-cat" data-value="${k}" aria-pressed="${on(k)}"><i aria-hidden="true"></i>${l}${n ? `<span>${n}</span>` : ''}</button>`; }).join('')}</div>
       </div>
       ${mode !== 'days' ? '' : `<nav class="cal-strip" aria-label="Dias da semana">${days.map((d) => { const L = by(d); return `<button type="button" class="${cls(d)}" data-action="cal-jump" data-value="${ymd(d)}"><span>${d.toLocaleDateString('pt-BR', { weekday: 'narrow' })}</span><b>${d.getDate()}</b><i>${['task', 'bill', 'recv', 'ms'].filter((k) => L.some((x) => x.kind === k)).slice(0, 3).map((k) => `<em class="c-${k}"></em>`).join('')}</i></button>`; }).join('')}</nav>`}
-      ${hasTray && S.calTray ? `<div class="cal-tray-l">${tray.slice(0, 20).map((t) => calItem({ kind: 'task', id: t.id, title: t.title, p: getProject(t.project_id), late: !!t.due_date, time: '' }, t.due_date ? `venceu ${shortDate(t.due_date)}` : '')).join('')}</div>` : ''}
-      ${grid}`;
+      ${grid}
+      ${hasTray ? `<section class="cal-tray-box"><button type="button" class="cal-tray" data-action="cal-tray" aria-expanded="${S.calTray}"><span class="chev ${S.calTray ? 'open' : ''}">${icon('chev', 15)}</span>Atrasadas e sem prazo <span class="n">${tray.length}</span></button>
+        ${S.calTray ? `<div class="cal-tray-l">${tray.map((t) => calItem({ kind: 'task', id: t.id, title: t.title, p: getProject(t.project_id), late: !!t.due_date, time: '' }, t.due_date ? `venceu ${shortDate(t.due_date)}` : '')).join('')}</div>` : ''}</section>` : ''}`;
 }
 // Janela estreita: a semana rola para o lado. Começa no dia de hoje e guarda a posição entre os desenhos.
 let calX = null;
@@ -158,7 +158,7 @@ document.addEventListener('click', (e) => {
     case 'cal-past': S.calPast = !S.calPast; render(); again('[data-action="cal-past"]'); break;
     case 'cal-week': S.calAt = v === ymd(new Date()) ? null : v; S.calMode = 'days'; keep('view', 'days'); calX = null; render(); again('[data-action="cal-mode"][data-value="days"]'); break;
     case 'cal-mode': S.calMode = v; S.calOpen = null; calX = null; keep('view', v); render(); again(`[data-action="cal-mode"][data-value="${v}"]`); break;
-    case 'cal-tray': S.calTray = !S.calTray; keep('tray', S.calTray); render(); again('[data-action="cal-tray"]'); break;
+    case 'cal-tray': S.calTray = !S.calTray; render(); again('[data-action="cal-tray"]'); break;
     case 'cal-add': newTaskSheet({ due: v }); break;
     case 'cal-go': location.hash = v; break;
     case 'cal-jump': { const s = document.getElementById('cal-' + v); if (s) s.scrollIntoView({ block: 'start', behavior: motionOff() ? 'auto' : 'smooth' }); break; }

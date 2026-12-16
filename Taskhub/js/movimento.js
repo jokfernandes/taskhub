@@ -12,7 +12,7 @@ const SYM_PATHS = [
 const sym = (cls = '', style = '') => `<svg class="sym ${cls}" viewBox="0 0 108.97 114.55" aria-hidden="true" focusable="false"${style ? ` style="${style}"` : ''}>${SYM_PATHS.map(([k, d]) => `<path class="sym-${k}" d="${d}"/>`).join('')}</svg>`;
 
 /* ---------- FLIP: itens deslizam do lugar antigo para o novo depois do render ---------- */
-const FLIP_SEL = '.task[data-id], .dl-item[data-id], .card-t[data-card], .hb[data-k], .proj-card, .fin-row, .search-row, .cal-it[data-id], .rv-row[data-id]';
+const FLIP_SEL = '.task[data-id], .dl-item[data-id], .card-t[data-card], .hb[data-k], .proj-card, .fin-row, .search-row, .cal-it[data-id]:not(.rec), .rv-row[data-id]';
 const flipGroup = (el) => (el.matches('.task, .dl-item') ? 'tarefa' : el.className.split(' ')[0]); // a linha segue a tarefa de um bloco a outro
 const flipKey = (el) => el.dataset.id || el.dataset.card || el.dataset.k || el.getAttribute('href') || el.dataset.id;
 function flipCapture() {
