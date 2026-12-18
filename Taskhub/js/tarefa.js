@@ -368,11 +368,11 @@ function searchData(query) {
 // Comandos da busca. "keys" são palavras extras que também encontram o comando.
 function commands() {
   const dark = document.documentElement.dataset.theme === 'dark', go = (h) => () => { location.hash = h; };
-  const run = realTasks().find((t) => t.timer_started_at);
+  const runs = runningTimers();
   return [
     { id: 'new-task', ic: 'plus', label: 'Nova tarefa', sub: 'N', keys: 'criar adicionar', run: () => newTaskSheet() },
     { id: 'focus', ic: PM.running ? 'pause' : 'timer', label: PM.running ? 'Pausar o Pomodoro' : `Iniciar foco de ${PM.cfg.focus} min`, keys: 'pomodoro timer concentrar', run: () => { if (PM.running) pomoPause(); else { if (PM.mode !== 'focus') pomoSetMode('focus'); pomoStart(); } render(); } },
-    ...(run ? [{ id: 'stop', ic: 'pause', label: 'Pausar o cronômetro', sub: run.title, keys: 'parar tempo', run: () => { stopTimer(run); render(); } }] : []),
+    ...runs.map((r) => ({ id: 'stop-' + r.id, ic: 'pause', label: 'Pausar o cronômetro', sub: r.title, keys: 'parar tempo', run: () => { stopTimer(r); render(); } })),
     { id: 'theme', ic: dark ? 'sun' : 'moon', label: dark ? 'Mudar para o tema claro' : 'Mudar para o tema escuro', keys: 'aparencia cor modo', run: () => { setTheme(dark ? 'light' : 'dark'); render(); } },
     { id: 'home', ic: 'home', label: 'Ir para Visão geral', keys: 'inicio hoje', run: go('#/') },
     { id: 'cal', ic: 'calendar', label: 'Ir para Calendário', keys: 'semana agenda prazos', run: go('#/calendario') },

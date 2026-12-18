@@ -2018,6 +2018,16 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
   .shell:has(.island) .fab { bottom: calc(146px + env(safe-area-inset-bottom)); }
   body:has(.island) #toasts { bottom: calc(144px + env(safe-area-inset-bottom)); }
 }
+/* v71: dois cronômetros na ilha */
+.island.two:not(.open) { width: 214px; }
+.island.two .isl-pill b { flex: none; }
+.island.open { height: calc(196px + var(--isl-n, 0) * 42px); }
+.isl-n { margin-right: auto; font-size: 12px; font-weight: 600; color: var(--accent2); font-variant-numeric: tabular-nums; }
+.isl-more { display: flex; align-items: center; gap: 10px; height: 34px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .08); }
+.isl-mplay { position: relative; width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .1); color: #f5f5f7; }
+.isl-mplay::after { content: ''; position: absolute; inset: -8px; }
+.isl-mt { flex: 1; min-width: 0; text-align: left; color: #d1d1d6; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.isl-more b { font: 100 18px/1 var(--font-display); padding-top: 3px; font-variant-numeric: tabular-nums; color: #f5f5f7; }
 :root[data-motion="off"] .island, :root[data-motion="off"] .island *, :root[data-motion="off"] .island .sym.spin { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .island, .island * { animation: none !important; transition: none !important; } }
 /* ---------- v62: correções ---------- */

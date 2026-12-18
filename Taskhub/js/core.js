@@ -3,7 +3,7 @@
    Utilidades, estado, persistência, desfazer e ações de domínio. */
 'use strict';
 
-const VERSION = 'v70'; // mesmo número do CACHE no sw.js
+const VERSION = 'v71'; // mesmo número do CACHE no sw.js
 const CFG = window.TASKHUB_CONFIG || {};
 const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -409,7 +409,7 @@ function archiveProject(p, ts, quiet, withKids) {
   let failed = false, note = null;
   const resume = () => {
     paused.forEach((x) => {
-      if (getTask(x.t.id) === x.t && !activeTasks().some((o) => o.timer_started_at)) updateTask(x.t, { time_spent: x.time_spent, timer_started_at: x.timer_started_at });
+      if (getTask(x.t.id) === x.t && activeTasks().filter((o) => o.timer_started_at).length < MAX_TIMERS) updateTask(x.t, { time_spent: x.time_spent, timer_started_at: x.timer_started_at });
     });
     if (focused && focused.project_id === p.id && !PM.taskId) { PM.taskId = focus; savePomo(); }
   };

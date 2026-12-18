@@ -202,13 +202,15 @@ function introOnce() {
 let islandOpen = false;
 function islandState() {
   if (pomoFull) return null;
-  const run = realTasks().find((t) => t.timer_started_at);
+  const runs = runningTimers(), run = runs[runs.length - 1];
+  // segundo cronômetro ligado: aparece numa linha menor dentro do cartão
+  const more = runs.length > 1 ? runs.slice(0, -1).map((t) => ({ t, time: fmtDur(elapsed(t)) })) : [];
   if (PM.running || (PM.remaining < pomoTotal() && PM.remaining > 0 && !run)) {
     const t = PM.taskId && getTask(PM.taskId);
     const label = { focus: 'foco', short: 'pausa curta', long: 'pausa longa' }[PM.mode];
-    return { kind: 'pomo', t, on: PM.running, time: fmtDur(pomoLeft()), pct: 100 - (pomoLeft() / pomoTotal()) * 100, title: t ? t.title : 'Pomodoro', sub: `Pomodoro · ${label}` };
+    return { kind: 'pomo', t, more: runs.map((r) => ({ t: r, time: fmtDur(elapsed(r)) })), on: PM.running, time: fmtDur(pomoLeft()), pct: 100 - (pomoLeft() / pomoTotal()) * 100, title: t ? t.title : 'Pomodoro', sub: `Pomodoro · ${label}` };
   }
-  if (run) { const p = getProject(run.project_id); return { kind: 'timer', t: run, on: true, time: fmtDur(elapsed(run)), pct: ((elapsed(run) % 3600) / 3600) * 100, title: run.title, sub: `Cronômetro${p ? ' · ' + p.name : ''}` }; }
+  if (run) { const p = getProject(run.project_id); return { kind: 'timer', t: run, more, on: true, time: fmtDur(elapsed(run)), pct: ((elapsed(run) % 3600) / 3600) * 100, title: run.title, sub: `Cronômetro${p ? ' · ' + p.name : ''}` }; }
   return null;
 }
 function islandHTML() {
@@ -218,8 +220,10 @@ function islandHTML() {
   // fase contínua: o giro e as barras não recomeçam quando a tela é recriada
   const fresh = !document.getElementById('island');
   const ph = (Date.now() % (s.on ? 6000 : 30000)) / 1000;
-  return `<div class="island ${fresh ? 'fresh' : ''} ${islandOpen ? 'open' : ''} ${s.on ? '' : 'paused'}" id="island" style="--isl-ph:-${ph}s">
-    <button type="button" class="isl-pill" data-action="island-open" aria-expanded="${islandOpen}" aria-label="${esc(s.sub)}: ${s.time}. Abrir controles">${sym('spin')}<b data-isl-time>${s.time}</b><span class="isl-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
+  const n = s.more.length;
+  const moreHTML = s.more.map((m) => `<div class="isl-more"><button type="button" class="isl-mplay" data-action="toggle-timer" data-id="${m.t.id}" aria-label="Pausar cronômetro de ${esc(m.t.title)}">${icon('pause', 13)}</button><button type="button" class="isl-mt" data-action="open-task" data-id="${m.t.id}">${esc(m.t.title)}</button><b data-isl-more="${m.t.id}">${m.time}</b></div>`).join('');
+  return `<div class="island ${fresh ? 'fresh' : ''} ${islandOpen ? 'open' : ''} ${s.on ? '' : 'paused'} ${n ? 'two' : ''}" id="island" style="--isl-ph:-${ph}s;--isl-n:${n}">
+    <button type="button" class="isl-pill" data-action="island-open" aria-expanded="${islandOpen}" aria-label="${esc(s.sub)}: ${s.time}${n ? ` e mais ${n} ${n > 1 ? 'cronômetros ligados' : 'cronômetro ligado'}` : ''}. Abrir controles">${sym('spin')}<b data-isl-time>${s.time}</b>${n ? `<span class="isl-n" aria-hidden="true">+${n}</span>` : ''}<span class="isl-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
     <div class="isl-card" role="group" aria-label="Controles do tempo">
       <div class="isl-top">${sym('spin')}<div><strong>${esc(s.title)}</strong><small>${esc(s.sub)}</small></div><button type="button" class="isl-x" data-action="island-close" aria-label="Fechar">${icon('x', 16)}</button></div>
       <div class="isl-time" data-isl-time>${s.time}</div>
@@ -227,6 +231,7 @@ function islandHTML() {
       <div class="isl-acts"><button type="button" class="isl-play" ${play} aria-label="${s.on ? 'Pausar' : 'Continuar'}">${icon(s.on ? 'pause' : 'play', 16)}</button>
         ${s.t && s.t.status !== 'done' ? `<button type="button" class="isl-done" data-action="island-done" data-id="${s.t.id}"><span class="tx">Concluir tarefa</span><span class="ld" aria-hidden="true">${sym()}</span><span class="ok" aria-hidden="true">${icon('check', 18)}</span></button>` : '<span class="isl-gap"></span>'}
         <button type="button" class="isl-open" ${s.kind === 'pomo' ? 'data-action="island-go"' : `data-action="open-task" data-id="${s.t.id}"`}>Abrir</button></div>
+      ${moreHTML}
     </div></div>`;
 }
 function islandTick() {
@@ -234,6 +239,9 @@ function islandTick() {
   if (!el) return;
   const s = islandState();
   if (!s) { el.remove(); return; }
+  // a quantidade de cronômetros mudou fora do render: recria a ilha
+  if (el.querySelectorAll('[data-isl-more]').length !== s.more.length) { el.outerHTML = islandHTML(); return; }
+  s.more.forEach((m) => { const b = el.querySelector(`[data-isl-more="${m.t.id}"]`); if (b) b.textContent = m.time; });
   el.querySelectorAll('[data-isl-time]').forEach((b) => { b.textContent = s.time; });
   const bar = el.querySelector('[data-isl-bar]');
   if (bar) bar.style.width = s.pct.toFixed(1) + '%';
