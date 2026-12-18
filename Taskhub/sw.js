@@ -1,6 +1,6 @@
 // Service worker: a página vem da rede (com reserva no cache); os demais arquivos abrem do cache
 // na hora e são atualizados em segundo plano. Subir CACHE a cada versão publicada.
-const CACHE = 'taskhub-v73';
+const CACHE = 'taskhub-v74';
 const ASSETS = ['./', './index.html', './styles.css', './js/tema.js', './js/core.js', './js/dados.js', './js/pecas.js', './js/pomodoro.js', './js/preferencias.js', './js/telas.js', './js/tarefa.js', './js/eventos.js', './js/selecao.js', './js/revisao.js', './js/rapida.js', './js/calendario.js', './js/planejamento.js', './js/visao-geral.js', './js/financas.js', './js/dialogos.js', './js/referencias.js', './js/movimento.js', './js/inicio.js', './store.js', './config.js', './vendor/supabase.js', './manifest.webmanifest', './icon.svg', './brand/symbol.png', './fonts/inter.woff2', './fonts/manjari-Thin.woff2', './fonts/manjari-Regular.woff2', './fonts/manjari-Bold.woff2'];
 
 self.addEventListener('install', (e) => {
@@ -48,8 +48,16 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method === 'POST' && new URL(req.url).origin === location.origin && new URL(req.url).pathname.endsWith('/compartilhar')) { e.respondWith(share(req)); return; }
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin || new URL(req.url).pathname.startsWith('/api/')) return;
-  e.respondWith(req.mode === 'navigate' ? netFirst(req) : cacheFirst(req));
+  e.respondWith(req.mode === 'navigate' ? netFirst(req) : fromAuthLink(e).then((fresh) => (fresh ? netFirst(req) : cacheFirst(req))));
 });
+// Página aberta pelo link do e-mail (recuperar senha ou link vencido): busca os arquivos da rede,
+// para o código novo rodar já na primeira abertura, sem pegar a versão antiga do cache.
+async function fromAuthLink(e) {
+  try {
+    const c = e.clientId && (await self.clients.get(e.clientId));
+    return !!(c && /[#&?](type=recovery|error_code=|access_token=)/.test(c.url));
+  } catch (err) { return false; }
+}
 
 // Tocar no aviso do Pomodoro traz o app para a frente.
 self.addEventListener('notificationclick', (e) => {
