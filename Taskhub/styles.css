@@ -2018,11 +2018,14 @@ body.hb-dragging, body.hb-dragging * { cursor: grabbing !important; user-select:
   .shell:has(.island) .fab { bottom: calc(146px + env(safe-area-inset-bottom)); }
   body:has(.island) #toasts { bottom: calc(144px + env(safe-area-inset-bottom)); }
 }
-/* v71: dois cronômetros na ilha */
+/* v71/v72: vários cronômetros na ilha */
 .island.two:not(.open) { width: 214px; }
 .island.two .isl-pill b { flex: none; }
 .island.open { height: calc(196px + var(--isl-n, 0) * 42px); }
 .isl-n { margin-right: auto; font-size: 12px; font-weight: 600; color: var(--accent2); font-variant-numeric: tabular-nums; }
+.isl-list { display: grid; gap: 8px; align-content: start; overflow-y: auto; max-height: 118px; overscroll-behavior: contain; scrollbar-width: none; }
+.isl-list::-webkit-scrollbar { display: none; }
+.isl-list.many { -webkit-mask-image: linear-gradient(#000 78%, transparent); mask-image: linear-gradient(#000 78%, transparent); padding-bottom: 14px; }
 .isl-more { display: flex; align-items: center; gap: 10px; height: 34px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .08); }
 .isl-mplay { position: relative; width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .1); color: #f5f5f7; }
 .isl-mplay::after { content: ''; position: absolute; inset: -8px; }
