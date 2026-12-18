@@ -12,7 +12,11 @@ async function boot() {
   if (Store.mode === 'cloud') {
     // Voltou pelo link de "Esqueci a senha": pede a nova senha antes de abrir o app.
     Store.onRecovery(() => { S.recovery = true; S.authMode = 'newpass'; S.authMsg = null; render(); });
-    if (/type=recovery/.test(location.hash)) { S.recovery = true; S.authMode = 'newpass'; }
+    // link vencido ou já usado: volta para o pedido de um link novo, com o aviso
+    if (Store.linkError && !S.recovery) {
+      const text = 'Este link expirou ou já foi usado. Peça um novo abaixo.';
+      if (S.user) toast(text); else { S.authMode = 'reset'; S.authMsg = { ok: false, text }; }
+    }
     Store.onAuth(async (event, user) => {
       const was = S.user;
       S.user = user;

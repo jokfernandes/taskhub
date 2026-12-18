@@ -672,7 +672,7 @@ document.addEventListener('submit', async (e) => {
     } catch (err) {
       const m = String((err && err.message) || '');
       if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
-      S.authMsg = { ok: false, text: /invalid login/i.test(m) ? 'E-mail ou senha incorretos.' : /rate limit|too many|seconds/i.test(m) ? 'Muitas tentativas seguidas. Aguarde um minuto e tente de novo.' : /different from the old|same password/i.test(m) ? 'Use uma senha diferente da anterior.' : /already registered/i.test(m) ? 'Este e-mail já tem conta. Use Entrar.' : /confirm/i.test(m) ? 'Confirme seu e-mail antes de entrar.' : 'Não foi possível continuar. Tente novamente.' };
+      S.authMsg = { ok: false, text: /invalid login/i.test(m) ? 'E-mail ou senha incorretos.' : /rate limit|too many|seconds/i.test(m) ? 'Muitas tentativas seguidas. Aguarde um minuto e tente de novo.' : /different from the old|same password/i.test(m) ? 'Use uma senha diferente da anterior.' : /already registered/i.test(m) ? 'Este e-mail já tem conta. Use Entrar.' : /confirm/i.test(m) ? 'Confirme seu e-mail antes de entrar.' : /session missing|not authenticated|jwt/i.test(m) ? 'O link expirou. Peça um novo em Esqueci a senha.' : 'Não foi possível continuar. Tente novamente.' };
       render();
     }
   }

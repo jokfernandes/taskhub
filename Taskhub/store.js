@@ -8,11 +8,24 @@
   const isCloud = !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && window.supabase);
   const LS_KEY = 'taskhub:data:v1';
   const PAGE = 1000; // limite padrão de linhas por pedido no Supabase
+  // Link de "Esqueci a senha": lido antes de criar o cliente, que limpa o endereço e avisa
+  // PASSWORD_RECOVERY uma única vez, logo ao iniciar (antes do app ter tempo de ouvir).
+  const hp = new URLSearchParams(location.hash.replace(/^#\/?/, '')), qp = new URLSearchParams(location.search);
+  let recovery = false; // vira true quando o cliente confirma o link (PASSWORD_RECOVERY)
+  const recoveryCbs = [];
+  // Link vencido ou já usado: guarda o motivo e tira o erro do endereço para não virar rota
+  const linkError = hp.get('error_code') || hp.get('error') || qp.get('error_code') || qp.get('error') || null;
+  if (linkError) history.replaceState(null, '', location.pathname);
   const sb = isCloud
     ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
         auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
       })
     : null;
+  if (sb) sb.auth.onAuthStateChange((event) => {
+    if (event !== 'PASSWORD_RECOVERY') return;
+    recovery = true;
+    recoveryCbs.forEach((cb) => cb());
+  });
 
   const empty = () => ({ projects: [], tasks: [], activity: [], water_log: [], milestones: [], finance_items: [], finance_payments: [], finance_lines: [], finance_receipts: [], finance_meal: [], ref_nodes: [], ref_edges: [], pomo_log: [], prefs: [], project_templates: [] });
 
@@ -326,10 +339,16 @@
     async updatePassword(password) {
       const { error } = await sb.auth.updateUser({ password });
       if (error) throw error;
+      recovery = false;
     },
+    // chama cb se o app abriu pelo link de recuperação (agora ou quando o cliente avisar)
     onRecovery(cb) {
-      if (sb) sb.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') cb(); });
+      if (!sb) return;
+      recoveryCbs.push(cb);
+      if (recovery) cb();
     },
+    // motivo do erro quando o link do e-mail venceu ou já foi usado (ex.: otp_expired)
+    linkError,
     async signOut() {
       const k = `taskhub:snap:${qUser || 'anon'}`;
       try { localStorage.removeItem(k); } catch (e) {} // a fila fica: volta a enviar no próximo login
