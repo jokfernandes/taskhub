@@ -3,7 +3,7 @@
    Utilidades, estado, persistência, desfazer e ações de domínio. */
 'use strict';
 
-const VERSION = 'v74'; // mesmo número do CACHE no sw.js
+const VERSION = 'v75'; // mesmo número do CACHE no sw.js
 const CFG = window.TASKHUB_CONFIG || {};
 const APP_NAME = CFG.APP_NAME || 'Taskhub';
 
@@ -66,6 +66,7 @@ const icons = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/>',
   download: '<path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14"/>',
+  upload: '<path d="M12 15.5V4.5M7.5 9 12 4.5 16.5 9M5 20h14"/>',
   logout: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
@@ -237,6 +238,9 @@ function syncStatus(st) {
     syncWasOff = true;
     if (st.safe === false) show(`Sem conexão e sem espaço · ${plural(st.pending, 'alteração ainda não guardada', 'alterações ainda não guardadas')}. Não feche o app.`, 'off');
     else show(`Sem conexão · ${plural(st.pending, 'alteração guardada', 'alterações guardadas')} neste aparelho`, 'off');
+  } else if (st.pending && st.expired) {
+    syncWasOff = true;
+    show(`Sua sessão venceu · ${plural(st.pending, 'alteração guardada', 'alterações guardadas')} neste aparelho. Entre de novo para enviar.`, 'off');
   } else if (st.pending) {
     if (syncWasOff) show('Enviando alterações…');
     else if (syncEl.hidden) syncShowT = setTimeout(() => show('Salvando…'), 1500);

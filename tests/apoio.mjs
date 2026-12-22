@@ -43,16 +43,22 @@ export function fakeIDB(data = new Map(), broken = false) {
   const db = { createObjectStore() {}, close() {}, transaction() { const tx = { objectStore: () => store, error: null }; later(() => tx.oncomplete && tx.oncomplete()); return tx; } };
   return { data, open() { const rq = { result: db, error: new Error('bloqueado') }; later(() => { if (broken) rq.onerror(); else { rq.onupgradeneeded(); rq.onsuccess(); } }); return rq; } };
 }
-// Supabase em memória. state.off = sem internet.
+const FKS = [['project_id', 'projects'], ['parent_id', 'projects'], ['parent_id', 'ref_nodes'], ['item_id', 'finance_items'], ['line_id', 'finance_lines'], ['a', 'ref_nodes'], ['b', 'ref_nodes']];
+// Supabase em memória. state: off = sem internet, expired = sessão vencida, fk = confere chaves estrangeiras, lag = demora de cada resposta (ms).
 export function fakeSupabase(DB, state = {}) {
   const from = (table) => {
     let op = 'select', row, eq, range, lim, opt;
     const q = {
       select: () => q, order: () => q, range: (a, b) => { range = [a, b]; return q; }, limit: (n) => { lim = n; return q; }, eq: (k, v) => { eq = [k, v]; return q; },
       upsert: (r, o) => { op = 'upsert'; row = r; opt = o; return q; }, update: (r) => { op = 'update'; row = r; return q; }, delete: () => { op = 'delete'; return q; },
-      then: (ok, bad) => new Promise((res) => {
+      then: (ok, bad) => new Promise((done) => {
+        const res = (v) => (state.lag ? setTimeout(() => done(v), state.lag) : done(v));
         if (state.off) return res({ error: { message: 'TypeError: Failed to fetch' }, status: 0 });
         if (!DB[table]) return res({ error: { code: 'PGRST205', message: `Could not find the table 'public.${table}' in the schema cache` }, status: 404 });
+        if (state.expired) return res({ error: { code: 'PGRST303', message: 'JWT expired' }, status: 401 });
+        // chaves estrangeiras como no banco: linha que aponta para um projeto, grupo ou item que não existe é recusada
+        const bad23 = op === 'upsert' && [].concat(row).find((r) => FKS.some(([k, to]) => r[k] && (k !== 'parent_id' || to === table) && state.fk && !DB[to].some((x) => x.id === r[k]) && !(to === table && [].concat(row).some((x) => x.id === r[k]))));
+        if (bad23) { (state.refused = state.refused || []).push(`${table}:${bad23.title || bad23.name || bad23.message}`); return res({ error: { code: '23503', message: 'violates foreign key constraint' }, status: 409 }); }
         state.calls = (state.calls || 0) + 1;
         let t = DB[table];
         if (op === 'select') { if (eq) t = t.filter((r) => r[eq[0]] === eq[1]); if (range) t = t.slice(range[0], range[1] + 1); if (lim) t = t.slice(0, lim); return res({ data: structuredClone(t), status: 200 }); }
@@ -64,7 +70,7 @@ export function fakeSupabase(DB, state = {}) {
     };
     return q;
   };
-  return { createClient: () => ({ from, auth: { getSession: async () => ({ data: { session: { user: { id: 'u1' } } } }), onAuthStateChange() {}, signOut: async () => {} } }) };
+  return { createClient: () => ({ from, auth: { getSession: async () => ({ data: { session: { user: { id: 'u1' } } } }), onAuthStateChange(f) { state.auth = f; }, refreshSession: async () => (state.expired ? { error: { message: 'Refresh Token Not Found' } } : { data: {} }), signOut: async () => {} } }) };
 }
 export const TABLES = ['projects', 'tasks', 'activity', 'water_log', 'milestones', 'finance_items', 'finance_payments', 'finance_lines', 'finance_receipts', 'finance_meal', 'ref_nodes', 'ref_edges', 'pomo_log', 'prefs', 'project_templates'];
 

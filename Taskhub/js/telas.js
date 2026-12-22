@@ -64,7 +64,7 @@ function sidebar() {
       <div class="side-foot">
         <button class="nav-item" data-action="appearance">${icon('palette')}<span>Aparência</span></button>
         <button class="nav-item" data-action="export">${icon('download')}<span>Exportar backup</span></button>
-        <button class="nav-item" data-action="import">${icon('download')}<span>Importar backup</span></button>
+        <button class="nav-item" data-action="import">${icon('upload')}<span>Importar backup</span></button>
         ${cloud ? `<button class="nav-item" data-action="signout">${icon('logout')}<span>Sair</span></button>` : ''}
         ${!cloud ? '<div class="side-note">Modo local: seus dados ficam só neste navegador. Conecte o Supabase para sincronizar.</div>' : ''}
       </div>
@@ -348,7 +348,7 @@ function projectView(p) {
       <div class="toolbar">
         <div class="segmented">${tabLink('list', 'Lista', 'list')}${tabLink('board', 'Quadro', 'board')}${tabLink('activity', 'Atividade', 'activity')}</div>
         ${tab !== 'activity' && ts.length ? `<button type="button" class="btn sel-btn ${S.sel ? 'on' : ''}" data-action="sel-toggle" aria-pressed="${!!S.sel}">${icon('listcheck', 15)}<span>${S.sel ? 'Cancelar seleção' : 'Selecionar'}</span></button>` : ''}
-        ${tab !== 'activity' ? `<button type="button" class="btn filter-btn" data-action="toggle-filters" aria-expanded="${S.filtersOpen}">${icon('sliders', 15)}Filtrar${filtersActive() ? '<i class="fdot" aria-label="filtros ativos"></i>' : ''}</button><div class="tools ${S.filtersOpen ? 'open' : ''}">
+        ${tab !== 'activity' ? `<button type="button" class="btn filter-btn" data-action="toggle-filters" aria-label="Filtrar tarefas" aria-expanded="${S.filtersOpen}">${icon('sliders', 15)}<span class="btn-lbl">Filtrar</span>${filtersActive() ? '<i class="fdot" aria-label="filtros ativos"></i>' : ''}</button><div class="tools ${S.filtersOpen ? 'open' : ''}">
           <label class="search">${icon('search', 15)}<input id="search" data-filter="q" placeholder="Buscar tarefa" value="${esc(S.filters.q)}" aria-label="Buscar tarefas"></label>
           ${tab === 'list' ? `<select class="select" data-filter="sort" aria-label="Ordenar por">${Object.keys(SORTS).map((k) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>Ordenar: ${SORTS[k].toLowerCase()}</option>`).join('')}</select>` : ''}
           <select class="select" data-filter="priority" aria-label="Prioridade">
@@ -414,13 +414,13 @@ const skeleton = () => `<div class="shell"><aside class="sidebar sk-side" aria-h
     </div></main></div>`;
 
 function tabbar() {
-  const v = S.route.view;
+  const v = S.route.view, mid = navTabs();
   const cur = (on) => (on ? ' on" aria-current="page' : '');
+  const item = (k) => { const o = TAB_OPTS[k], body = `${icon(o.icon, 22)}<span>${o.label}</span>`; return o.href ? `<a class="tab${cur(v === o.view)}" href="${o.href}">${body}</a>` : `<button class="tab${cur(v === o.view)}" data-action="tab-sheet" data-value="${k}">${body}</button>`; };
   return `<nav class="tabbar" aria-label="Navegação principal">
       <a class="tab${cur(v === 'home')}" href="#/">${icon('home', 22)}<span>Início</span></a>
-      <button class="tab${cur(v === 'project')}" data-action="tab-sheet" data-value="projects">${icon('folder', 22)}<span>Projetos</span></button>
-      <a class="tab${cur(v === 'finance')}" href="#/financas">${icon('wallet', 22)}<span>Finanças</span></a>
-      <button class="tab${cur(v === 'calendar' || v === 'review' || v === 'pomodoro' || v === 'refs')}" data-action="tab-sheet" data-value="more">${icon('more', 22)}<span>Mais</span></button>
+      ${mid.map(item).join('')}
+      <button class="tab${cur(v !== 'home' && !mid.some((k) => TAB_OPTS[k].view === v))}" data-action="tab-sheet" data-value="more">${icon('more', 22)}<span>Mais</span></button>
     </nav>`;
 }
 function sheet(kind) {
@@ -430,13 +430,10 @@ function sheet(kind) {
         ${projNav(true)}
         <button type="button" class="nav-item" data-action="new-project">${icon('plus')}<span class="grow">Novo projeto</span></button>
         ${archivedNav()}`
-    : `<a class="nav-item" href="#/calendario" data-action="close-overlay">${icon('calendar')}<span class="grow">Calendário</span></a>
-        <a class="nav-item" href="#/referencias" data-action="close-overlay">${icon('link')}<span class="grow">Referências</span></a>
-        <a class="nav-item" href="#/pomodoro" data-action="close-overlay">${icon('timer')}<span class="grow">Pomodoro</span></a>
-        <a class="nav-item" href="#/revisao" data-action="close-overlay">${icon('listcheck')}<span class="grow">Revisão semanal</span></a>
+    : `${Object.keys(TAB_OPTS).filter((k) => !navTabs().includes(k)).map((k) => { const o = TAB_OPTS[k], t = `${icon(o.icon)}<span class="grow">${o.full || o.label}</span>`; return o.href ? `<a class="nav-item" href="${o.href}" data-action="close-overlay">${t}</a>` : `<button type="button" class="nav-item" data-action="tab-sheet" data-value="${k}">${t}</button>`; }).join('')}
         <button type="button" class="nav-item" data-action="appearance">${icon('palette')}<span class="grow">Aparência</span></button>
         <button type="button" class="nav-item" data-action="export">${icon('download')}<span class="grow">Exportar backup</span></button>
-        <button type="button" class="nav-item" data-action="import">${icon('download')}<span class="grow">Importar backup</span></button>
+        <button type="button" class="nav-item" data-action="import">${icon('upload')}<span class="grow">Importar backup</span></button>
         ${cloud ? `<button type="button" class="nav-item" data-action="signout">${icon('logout')}<span class="grow">Sair</span></button>` : ''}`;
   blurIn(overlay);
   overlay.innerHTML = `<div class="overlay sheet-bg" data-action="close-overlay-bg"><div class="sheet" role="dialog" aria-label="${kind === 'projects' ? 'Projetos' : 'Mais'}">${body}</div></div>`;
@@ -481,18 +478,17 @@ function projectSheet(id) {
   blurIn(overlay);
   overlay.innerHTML = `<div class="overlay sheet-bg" data-action="close-overlay-bg"><div class="sheet" role="dialog" aria-label="Ações do projeto">
       <div class="sheet-title">${esc(p.name)}</div>
-      <button type="button" class="nav-item" data-action="new-milestone" data-id="${p.id}">${icon('plus')}<span class="grow">Novo marco</span></button>
+      ${S.route.tab !== 'activity' && realTasks().some((t) => t.project_id === p.id && !t.archived_at) ? `<button type="button" class="nav-item" data-action="sheet-select">${icon('listcheck')}<span class="grow">Selecionar tarefas</span></button>` : ''}
+      <button type="button" class="nav-item" data-action="new-milestone" data-id="${p.id}">${icon('flag')}<span class="grow">Novo marco</span></button>
       <button type="button" class="nav-item" data-action="new-recurring" data-id="${p.id}">${icon('repeat')}<span class="grow">Nova tarefa recorrente</span></button>
     </div></div>`;
 }
 
-function updFab() { const f = document.querySelector('.fab'); if (f) f.classList.toggle('min', window.scrollY > 120); }
-window.addEventListener('scroll', () => requestAnimationFrame(updFab), { passive: true });
 const quickDue = (cur) => `<div class="qd" role="group" aria-label="Prazo rápido">${[['0', 'Hoje'], ['1', 'Amanhã'], ['7', 'Em 1 semana']].map(([n, l]) => `<button type="button" class="qd-btn ${cur === ymd(addDays(new Date(), Number(n))) ? 'on' : ''}" data-action="quick-due" data-value="${n}">${l}</button>`).join('')}</div>`;
 function fabBtn() {
   const v = S.route.view;
   const show = v === 'home' || v === 'calendar' || (v === 'project' && S.route.tab !== 'activity');
-  return show && liveProjects().length ? `<button type="button" class="fab ${v === 'project' || v === 'calendar' ? 'round' : ''}" data-action="new-task-sheet" aria-label="Nova tarefa">${icon('plus', 20)}<span>Nova tarefa</span></button>` : '';
+  return show && liveProjects().length ? `<button type="button" class="fab" data-action="new-task-sheet" aria-label="Nova tarefa">${icon('plus', 22)}</button>` : '';
 }
 function newTaskSheet(at = {}) {
   const live = liveProjects();
@@ -518,6 +514,8 @@ function newTaskSheet(at = {}) {
 }
 
 /* ---------- render ---------- */
+// Faixas que rolam para o lado precisam receber foco para rolar pelo teclado.
+function scrollFocus() { document.querySelectorAll('.fin-sum').forEach((el) => { if (el.scrollWidth > el.clientWidth + 1) el.tabIndex = 0; }); }
 function setDocTitle(base) {
   if (PM.running) document.title = `${fmtDur(pomoLeft())} · ${MODE_LABEL[PM.mode]}`;
   else document.title = base || document.title;
@@ -551,9 +549,10 @@ function render() {
       <header class="topbar">${sym('logo-img')}<span class="tb-title">${esc(title)}</span><button type="button" class="icon-btn tb-search" data-action="search" aria-label="Buscar ou fazer algo">${icon('search', 19)}</button></header>
       <div class="view">${view}</div></main>${tabbar()}${fabBtn()}${islandHTML()}${bulkBar()}</div>`;
 
-  updFab();
+  document.body.classList.toggle('selecting', !!S.sel); // esconde a barra e o botão flutuante no celular
   fitHeat();
   fitLists();
+  scrollFocus();
   markStart();
   navPill();
   countUp();

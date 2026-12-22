@@ -65,6 +65,7 @@ function segPills(root = document) {
       place(prev.box); void pill.offsetWidth; pill.style.transition = ''; place(box);
     } else { place(box); void pill.offsetWidth; pill.style.transition = ''; }
     SEG_LAST.set(key, { box, act: act.textContent });
+    if (seg.scrollWidth > seg.clientWidth) seg.scrollLeft = act.offsetLeft - (seg.clientWidth - act.offsetWidth) / 2; // aba ativa sempre à vista
   });
 }
 

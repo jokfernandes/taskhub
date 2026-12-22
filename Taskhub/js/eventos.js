@@ -897,6 +897,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (typing || e.metaKey || e.ctrlKey || e.altKey || modalOpen() || S.loadError) return;
+  if (e.key === '?') { e.preventDefault(); keysDialog(); return; }
   if (e.key === 'n' || e.key === 'N') {
     e.preventDefault();
     const btn = document.querySelector('[data-action="focus-quick"]');

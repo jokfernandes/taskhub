@@ -382,6 +382,7 @@ function commands() {
     { id: 'review', ic: 'listcheck', label: 'Ir para Revisão semanal', keys: '', run: go('#/revisao') },
     { id: 'new-project', ic: 'folder', label: 'Novo projeto', keys: 'criar', run: () => projectDialog(null) },
     { id: 'look', ic: 'palette', label: 'Abrir Aparência', keys: 'tema cores', run: () => appearanceDialog() },
+    { id: 'keys', ic: 'list', label: 'Ver atalhos do teclado', sub: '?', keys: 'ajuda teclas', run: () => keysDialog() },
     { id: 'backup', ic: 'download', label: 'Exportar backup', keys: 'salvar dados', run: () => exportBackup() }
   ];
 }

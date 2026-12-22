@@ -72,6 +72,7 @@ document.addEventListener('click', (e) => {
   if (!el) { if (S.bulkPop && !e.target.closest('#bulk')) { S.bulkPop = null; selPaint(); } return; }
   const v = el.dataset.value;
   switch (el.dataset.action) {
+    case 'sheet-select': closeOverlay(); selStart(null); break;
     case 'sel-toggle': if (S.sel) selStop(); else selStart(null); break;
     case 'sel-all': { const ids = selVisible(), all = ids.length && ids.every((x) => S.sel.has(x)); S.sel = new Set(all ? [] : [...S.sel, ...ids]); selPaint(); break; }
     case 'bulk-pop': { S.bulkPop = S.bulkPop === v ? null : v; selPaint(); const b = document.querySelector(S.bulkPop ? '.bk-pop button' : `[data-action="bulk-pop"][data-value="${v}"]`); if (b) b.focus(); break; }

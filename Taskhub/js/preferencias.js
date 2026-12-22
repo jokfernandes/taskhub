@@ -2,7 +2,7 @@
    acompanham o usuário. O movimento e "ocultar valores" continuam por aparelho. */
 'use strict';
 
-const PREF_KEYS = ['theme', 'skin', 'accent', 'accent2', 'density', 'sort', 'home', 'homecfg'];
+const PREF_KEYS = ['theme', 'skin', 'accent', 'accent2', 'density', 'sort', 'home', 'homecfg', 'tabs'];
 const PREF_AT = 'taskhub:prefs:at'; // quando este aparelho mudou ou recebeu a aparência pela última vez
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 function prefPack() {
@@ -52,3 +52,37 @@ function prefsPull() {
     applyDensity(); applyAccent();
   } finally { prefMute = false; }
 }
+
+/* ---------- atalhos da barra no celular ----------
+   Início e Mais são fixos; os dois do meio a pessoa escolhe em Aparência. O que ficar de fora aparece em Mais. */
+const TAB_OPTS = {
+  projects: { label: 'Projetos', icon: 'folder', view: 'project' },
+  calendar: { label: 'Calendário', icon: 'calendar', view: 'calendar', href: '#/calendario' },
+  finance: { label: 'Finanças', icon: 'wallet', view: 'finance', href: '#/financas' },
+  refs: { label: 'Referências', icon: 'link', view: 'refs', href: '#/referencias' },
+  pomodoro: { label: 'Pomodoro', icon: 'timer', view: 'pomodoro', href: '#/pomodoro' },
+  review: { label: 'Revisão', full: 'Revisão semanal', icon: 'listcheck', view: 'review', href: '#/revisao' }
+};
+const TAB_DEFAULT = ['projects', 'finance'];
+function navTabs() {
+  const v = (lsGet('taskhub:tabs') || '').split(',');
+  return v.length === 2 && v[0] !== v[1] && v.every((k) => Object.prototype.hasOwnProperty.call(TAB_OPTS, k)) ? v : TAB_DEFAULT;
+}
+// Escolher o que já está no outro botão troca os dois de lugar.
+function setNavTab(i, key) {
+  const cur = [...navTabs()];
+  if (cur[1 - i] === key) cur[1 - i] = cur[i];
+  cur[i] = key;
+  lsSet('taskhub:tabs', cur.join(','));
+  prefsSoon();
+}
+const tabFields = () => `<div class="field only-narrow tab-pick"><span class="lbl">Atalhos da barra</span>
+        <div class="split">${navTabs().map((cur, i) => `<select class="select" data-tab-slot="${i}" aria-label="${i ? 'Terceiro' : 'Segundo'} botão da barra">${Object.keys(TAB_OPTS).map((k) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${TAB_OPTS[k].full || TAB_OPTS[k].label}</option>`).join('')}</select>`).join('')}</div>
+        <div class="sw-names">Os outros ficam em Mais.</div></div>`;
+document.addEventListener('change', (e) => {
+  const i = e.target.dataset && e.target.dataset.tabSlot;
+  if (i === undefined) return;
+  setNavTab(Number(i), e.target.value);
+  render();
+  document.querySelectorAll('[data-tab-slot]').forEach((s, n) => { s.value = navTabs()[n]; });
+});

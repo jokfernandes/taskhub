@@ -409,6 +409,7 @@ function appearanceDialog() {
         <div class="skins">${SKINS.map((s) => `<button type="button" class="skin ${skinId === s.id ? 'on' : ''}" data-action="set-skin" data-value="${s.id}" style="--s-bg:${s.c[0]};--s-ac:${s.c[1]}" aria-label="Tema ${s.name}"><i></i><span>${s.name}</span></button>`).join('')}</div></div>
       <div class="field"><span class="lbl">Densidade da lista</span>
         <div class="segmented">${[['comfortable', 'Confortável'], ['compact', 'Compacta']].map(([k, l]) => `<button type="button" class="${density() === k ? 'on' : ''}" data-action="set-density" data-value="${k}" aria-pressed="${density() === k}">${l}</button>`).join('')}</div></div>
+      ${tabFields()}
       <div class="field"><span class="lbl">Cor de destaque</span>
         <div class="swatches">${ACCENTS.map(sw).join('')}
           <label class="sw custom ${customOn ? 'on' : ''}" title="Cor personalizada"><input type="color" id="accent-custom" value="${customOn ? cur.custom : '#0a84ff'}" aria-label="Cor personalizada"></label></div>

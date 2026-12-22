@@ -359,3 +359,21 @@ function openPending() {
   S.route = { view: 'home' };
   newTaskSheet();
 }
+
+/* ---------- atalhos do teclado (?) ---------- */
+function keysDialog() {
+  const mod = IS_MAC ? '⌘' : 'Ctrl', alt = IS_MAC ? '⌥' : 'Alt';
+  const groups = [
+    ['Em qualquer tela', [[['N'], 'Nova tarefa'], [[mod, 'K'], 'Buscar ou fazer algo'], [['Esc'], 'Fechar ou cancelar'], [['?'], 'Ver esta lista']]],
+    ['No projeto', [[['/'], 'Buscar tarefa'], [['↑', '↓'], 'Trocar de tarefa com o painel aberto'], [['Shift', 'clique'], 'Selecionar um intervalo']]],
+    ['Para mover', [[[alt, '↑', '↓'], 'Projeto no menu'], [[alt, '←', '→'], 'Tarefa de dia no calendário'], [['←', '↑', '→', '↓'], 'Item em Referências'], [['Shift', 'setas'], 'Item em Referências, passo maior']]]
+  ];
+  blurIn(overlay);
+  if (drawerId) closeOverlay();
+  overlay.innerHTML = `<div class="overlay center" data-action="close-overlay-bg"><div class="dialog keys" role="dialog" aria-modal="true" aria-label="Atalhos do teclado">
+      <h2>Atalhos do teclado</h2>
+      ${groups.map(([t, rows]) => `<h3>${t}</h3><dl>${rows.map(([ks, d]) => `<div><dt>${d}</dt><dd>${ks.map((k) => `<kbd class="kbd">${k}</kbd>`).join('')}</dd></div>`).join('')}</dl>`).join('')}
+      <div class="acts"><span></span><div class="r"><button type="button" class="btn primary" data-action="close-overlay">Fechar</button></div></div>
+    </div></div>`;
+  const b = overlay.querySelector('.btn.primary'); if (b) b.focus();
+}

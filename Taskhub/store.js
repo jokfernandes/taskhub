@@ -21,7 +21,9 @@
         auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
       })
     : null;
-  if (sb) sb.auth.onAuthStateChange((event) => {
+  if (sb) sb.auth.onAuthStateChange((event, session) => {
+    // sessão nova ou renovada: envia o que ficou esperando (fora do aviso, para não travar o cliente)
+    if (session && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) setTimeout(() => { if (expired) flush(); }, 0);
     if (event !== 'PASSWORD_RECOVERY') return;
     recovery = true;
     recoveryCbs.forEach((cb) => cb());
@@ -122,8 +124,9 @@
   });
 
   /* ---------- fila de escrita (só na nuvem) ---------- */
-  let qUser = null, queue = [], seq = 0, running = false, offline = false, retryTimer = 0;
+  let qUser = null, queue = [], seq = 0, running = false, offline = false, expired = false, retryTimer = 0;
   const waiters = new Map();
+  const settle = (x, v) => { const w = waiters.get(x.seq); if (w) { waiters.delete(x.seq); w.res(v); } };
   // Última versão de cada linha que o servidor confirmou: com ela, uma edição envia só os campos que mudaram
   // (assim dois aparelhos abertos não apagam a alteração um do outro em campos diferentes).
   const synced = new Map();
@@ -152,7 +155,7 @@
     return best || { stamp: 0, q: [] };
   }
   function emit() {
-    const st = { pending: queue.length, sending: running, offline, safe };
+    const st = { pending: queue.length, sending: running, offline, expired, safe };
     syncCbs.forEach((f) => { try { f(st); } catch (e) {} });
   }
   function qWrite() {
@@ -201,10 +204,15 @@
   function enqueue(entries) {
     const list = [].concat(entries);
     list.forEach((e) => { e.seq = ++seq; e.k = keyOf(e); });
-    // Uma alteração nova na mesma linha substitui a antiga que ainda não saiu.
-    const keys = new Set(list.map((e) => e.k));
-    queue = queue.filter((x) => !keys.has(x.k) || x.flight);
-    queue.push(...list);
+    // Uma alteração nova na mesma linha substitui a antiga que ainda não saiu, no mesmo lugar da fila:
+    // se fosse para o fim, um projeto editado de novo sairia depois das tarefas dele e o banco as recusaria.
+    list.forEach((e) => {
+      const i = e.op === 'save' ? queue.findIndex((x) => x.k === e.k && x.op === 'save' && !x.flight) : -1;
+      // quem esperava a versão substituída segue em frente: o conteúdo dela já está na nova
+      queue.forEach((x) => { if (x.k === e.k && !x.flight) settle(x, { queued: true }); });
+      if (i >= 0) queue[i] = e;
+      else queue = [...queue.filter((x) => x.k !== e.k || x.flight), e];
+    });
     qWrite();
     const done = Promise.all(list.map((e) => new Promise((res, rej) => waiters.set(e.seq, { res, rej }))));
     pump();
@@ -212,15 +220,35 @@
   }
   const RETRY = [0, 408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524];
   const isNet = (res) => !navigator.onLine || RETRY.includes(res.status || 0) || /fetch|network|load failed|timed? ?out/i.test((res.error && res.error.message) || '');
+  // Sessão vencida (ou perdida): a alteração espera o novo login, não é descartada.
+  async function isAuth(res) {
+    const e = res.error || {};
+    if (res.status === 401 || /^PGRST30[1-3]$/.test(e.code || '') || /\bjwt\b/i.test(e.message || '')) return true;
+    if (e.code !== '42501' && res.status !== 403) return false;
+    try { const { data } = await sb.auth.getSession(); return !(data && data.session); } catch (x) { return true; }
+  }
+  // Linhas de que esta depende no banco (chaves estrangeiras). Se alguma ainda está na fila, ela sai antes.
+  const REFS = ['project_id', 'parent_id', 'item_id', 'line_id', 'a', 'b'];
+  const needs = (e) => (e.op === 'move' ? [e.project] : e.op === 'save' ? REFS.map((k) => e.row[k]).filter(Boolean) : []);
+  function nextEntry() {
+    let e = queue[0];
+    for (const seen = new Set([e]); ;) {
+      const ids = needs(e), dep = ids.length && queue.find((x) => x.op === 'save' && !seen.has(x) && ids.includes(x.row.id));
+      if (!dep) return e;
+      seen.add(dep); e = dep;
+    }
+  }
   const sig = (row) => Object.keys(row).sort().join(',');
   // Junta alterações seguidas da mesma tabela num pedido só (ex.: reordenar projetos).
   function takeBatch() {
-    const first = queue[0];
+    const first = nextEntry();
     const batch = [first];
     if (first.op !== 'save' || first.ignore) return batch;
     const s = sig(first.row), ids = new Set([first.row.id]);
-    for (let i = 1; i < queue.length && batch.length < 200; i++) {
+    const waiting = new Set(queue.filter((x) => x.op === 'save').map((x) => x.row.id));
+    for (let i = queue.indexOf(first) + 1; i < queue.length && batch.length < 200; i++) {
       const x = queue[i];
+      if (needs(x).some((id) => waiting.has(id) && !ids.has(id))) break; // depende de algo que ainda não saiu
       if (x.op !== 'save' || x.ignore || x.table !== first.table || ids.has(x.row.id) || sig(x.row) !== s) break;
       ids.add(x.row.id);
       batch.push(x);
@@ -241,7 +269,7 @@
     } catch (err) {
       res = { error: err, status: 0 };
     }
-    if (res.error) return { error: res.error, net: isNet(res) };
+    if (res.error) { const net = isNet(res); return { error: res.error, net, auth: !net && (await isAuth(res)) }; }
     batch.forEach((x) => {
       if (x.op === 'save') synced.set(sKey(x.table, x.row.id), JSON.stringify(x.row));
       else if (x.op === 'remove') synced.delete(sKey(x.table, x.id));
@@ -252,21 +280,28 @@
     if (running || !sb) return;
     running = true;
     emit();
+    let renewed = false;
     try {
       while (queue.length) {
         const batch = takeBatch();
         batch.forEach((x) => { x.flight = true; });
         const r = await send(batch);
         batch.forEach((x) => { x.flight = false; });
-        if (r.error && r.net) {
-          // Sem conexão: tudo fica na fila. Quem esperava segue em frente (a mudança já está guardada).
-          offline = true;
-          queue.forEach((x) => { const w = waiters.get(x.seq); if (w) { waiters.delete(x.seq); w.res({ queued: true }); } });
+        if (r.auth && !renewed) {
+          renewed = true; // tenta renovar a sessão uma vez e envia de novo
+          try { const x = await sb.auth.refreshSession(); if (!x.error) continue; } catch (e) {}
+        }
+        if (r.net || r.auth) {
+          // Sem conexão ou sem sessão: tudo fica na fila. Quem esperava segue em frente (a mudança já está guardada).
+          offline = !!r.net;
+          expired = !!r.auth;
+          queue.forEach((x) => settle(x, { queued: true }));
           clearTimeout(retryTimer);
           retryTimer = setTimeout(flush, 30000);
           break;
         }
         offline = false;
+        expired = false;
         queue = queue.filter((x) => !batch.includes(x));
         qWrite();
         let orphan = false;
@@ -284,7 +319,7 @@
       }
     } finally {
       running = false;
-      if (offline) queue.forEach((x) => { const w = waiters.get(x.seq); if (w) { waiters.delete(x.seq); w.res({ queued: true }); } });
+      if (offline || expired) queue.forEach((x) => settle(x, { queued: true }));
       emit();
     }
   }
@@ -292,6 +327,7 @@
     clearTimeout(retryTimer);
     if (!sb || !queue.length) return Promise.resolve(0);
     offline = false;
+    expired = false;
     return pump().then(() => queue.length);
   }
   function applyQueue(data) {
@@ -356,7 +392,7 @@
       if (sb) await sb.auth.signOut();
     },
 
-    // Fila de sincronização: { pending, sending, offline }
+    // Fila de sincronização: { pending, sending, offline, expired }
     onSync(cb) { syncCbs.push(cb); },
     onSyncError(cb) { errorCbs.push(cb); },
     pending() { return queue.length; },

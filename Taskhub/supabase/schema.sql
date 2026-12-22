@@ -203,7 +203,7 @@ begin
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "%s_own" on public.%I', t, t);
     execute format(
-      'create policy "%s_own" on public.%I for all using (user_id = auth.uid()) with check (user_id = auth.uid())',
+      'create policy "%s_own" on public.%I for all using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()))',
       t, t);
   end loop;
 end $$;
